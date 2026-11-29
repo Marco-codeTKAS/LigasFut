@@ -4,6 +4,7 @@ using System.Text;
 using System.Threading.RateLimiting;
 using LigasFutbol.Components;
 using LigasFutbol.Data;
+using LigasFutbol.Models;
 using LigasFutbol.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -12,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// --- Seguridad del administrador: no arrancar en producción con la contraseña de ejemplo ---
+// --- Seguridad del administrador del sistema: no arrancar en producción con la contraseña de ejemplo ---
 if (!builder.Environment.IsDevelopment() &&
     (string.IsNullOrWhiteSpace(builder.Configuration["Admin:Password"]) ||
      builder.Configuration["Admin:Password"] == "CAMBIAME"))
@@ -27,21 +28,42 @@ var dbPath = builder.Configuration["Database:Path"]
 Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
 builder.Services.AddDbContextFactory<AppDbContext>(o => o.UseSqlite($"Data Source={dbPath}"));
 builder.Services.AddScoped<LigaService>();
+builder.Services.AddScoped<UsuarioService>();
+builder.Services.AddScoped<SesionActual>();
 
 // --- Blazor ---
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 
-// --- Autenticación del administrador (cookie) ---
+// --- Autenticación (cookie) ---
 builder.Services
     .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(o =>
     {
         o.LoginPath = "/login";
-        o.Cookie.Name = "ligas_admin";
+        o.Cookie.Name = "ligas_sesion";
         o.Cookie.HttpOnly = true;
         o.Cookie.SameSite = SameSiteMode.Lax;
         o.ExpireTimeSpan = TimeSpan.FromHours(8);
         o.SlidingExpiration = true;
+
+        // Si un usuario (administrador de liga o jugador) fue borrado, su sesión deja de valer.
+        o.Events.OnValidatePrincipal = async ctx =>
+        {
+            var rol = ctx.Principal?.FindFirst(ClaimTypes.Role)?.Value;
+            if (rol == Roles.Sistema) return; // viene de appsettings, no de la base de datos
+
+            var ok = rol is not null
+                     && int.TryParse(ctx.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id)
+                     && await ctx.HttpContext.RequestServices
+                         .GetRequiredService<UsuarioService>()
+                         .ExisteAsync(id, rol);
+
+            if (!ok)
+            {
+                ctx.RejectPrincipal();
+                await ctx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            }
+        };
     });
 builder.Services.AddAuthorization();
 builder.Services.AddCascadingAuthenticationState();
@@ -83,22 +105,55 @@ static bool Igual(string a, string b) =>
         SHA256.HashData(Encoding.UTF8.GetBytes(a)),
         SHA256.HashData(Encoding.UTF8.GetBytes(b)));
 
-app.MapPost("/auth/login", async (HttpContext ctx, IConfiguration cfg) =>
+app.MapPost("/auth/login", async (HttpContext ctx, IConfiguration cfg, UsuarioService usuarios) =>
 {
     var form = await ctx.Request.ReadFormAsync();
-    var usuario = form["usuario"].ToString();
+    var usuario = form["usuario"].ToString().Trim();
     var password = form["password"].ToString();
 
+    var cfgUsuario = cfg["Admin:Usuario"] ?? "admin";
+    var cfgPassword = cfg["Admin:Password"] ?? "";
+
+    List<Claim>? claims = null;
+    var destino = "/admin";
+
     // '&' (no '&&') para no revelar por tiempo cuál de los dos falló
-    var ok = Igual(usuario, cfg["Admin:Usuario"] ?? "admin") & Igual(password, cfg["Admin:Password"] ?? "");
-    if (!ok) return Results.Redirect("/login?error=1");
+    if (Igual(usuario, cfgUsuario) & Igual(password, cfgPassword) & (cfgPassword.Length > 0))
+    {
+        // Administrador del sistema (definido en appsettings)
+        claims = new List<Claim>
+        {
+            new Claim(ClaimTypes.Name, cfgUsuario),
+            new Claim(ClaimTypes.Role, Roles.Sistema)
+        };
+    }
+    else
+    {
+        // Administrador de liga o jugador (base de datos)
+        var u = await usuarios.ValidarAsync(usuario, password);
+        if (u is not null)
+        {
+            claims = new List<Claim>
+            {
+                new Claim(ClaimTypes.NameIdentifier, u.Id.ToString()),
+                new Claim(ClaimTypes.Name, u.NombreUsuario),
+                new Claim(ClaimTypes.Role, u.Rol)
+            };
+            if (u.Rol == Roles.AdminLiga && u.LigaId is int ligaId)
+                claims.Add(new Claim("ligaId", ligaId.ToString()));
+            if (u.Rol == Roles.Jugador && u.JugadorId is int jugadorId)
+            {
+                claims.Add(new Claim("jugadorId", jugadorId.ToString()));
+                destino = "/mi-equipo";
+            }
+        }
+    }
 
-    var identidad = new ClaimsIdentity(
-        new[] { new Claim(ClaimTypes.Name, usuario), new Claim(ClaimTypes.Role, "admin") },
-        CookieAuthenticationDefaults.AuthenticationScheme);
+    if (claims is null) return Results.Redirect("/login?error=1");
 
+    var identidad = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
     await ctx.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identidad));
-    return Results.Redirect("/admin");
+    return Results.Redirect(destino);
 }).DisableAntiforgery().RequireRateLimiting("login");
 
 app.MapPost("/auth/logout", async (HttpContext ctx) =>

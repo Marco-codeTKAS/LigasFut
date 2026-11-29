@@ -1,6 +1,6 @@
 @page "/admin/ligas"
 @rendermode InteractiveServer
-@attribute [Authorize]
+@attribute [Authorize(Roles = Roles.Sistema)]
 @inject LigaService Svc
 
 <PageTitle>Ligas</PageTitle>
@@ -21,6 +21,7 @@
         <input @bind="categoria" @bind:event="oninput" placeholder="Categoría (opcional)" />
         <button type="submit">Crear liga</button>
     </form>
+    <p class="muted">Después de crear la liga, crea su administrador en «Administradores de liga».</p>
 </div>
 
 <div class="card">
@@ -44,10 +45,10 @@
                         <span class="muted"> · @l.Temporada @(string.IsNullOrEmpty(l.Categoria) ? "" : "· " + l.Categoria) · @l.Equipos.Count equipos</span>
                     </span>
                     <span class="acciones">
-                        <a class="btn" href="admin/liga/@l.Id">Partidos y resultados</a>
+                        <a class="btn" href="admin/usuarios/@l.Id">Administradores</a>
                         @if (confirmarId == l.Id)
                         {
-                            <span>¿Borrar con todos sus datos?</span>
+                            <span>¿Borrar con todos sus datos y usuarios?</span>
                             <button class="peligro" @onclick="() => Borrar(l.Id)">Sí, borrar</button>
                             <button @onclick="() => confirmarId = null">No</button>
                         }

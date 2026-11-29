@@ -24,9 +24,15 @@ public class FilaGoleo
     public int Goles { get; set; }
 }
 
+/// <summary>
+/// Todas las operaciones que modifican datos de una liga reciben el <c>ligaId</c> del administrador
+/// (tomado de su sesión) y comprueban que lo que se toca pertenece a esa liga.
+/// </summary>
 public class LigaService(IDbContextFactory<AppDbContext> factory)
 {
-    // ---------- Consultas ----------
+    // =====================================================================
+    //  Consultas
+    // =====================================================================
 
     public async Task<List<Liga>> GetLigasAsync()
     {
@@ -56,6 +62,15 @@ public class LigaService(IDbContextFactory<AppDbContext> factory)
         return lista.OrderBy(j => j.Equipo.Nombre).ThenBy(j => j.Nombre).ToList();
     }
 
+    /// <summary>Ficha del jugador con su equipo y su liga.</summary>
+    public async Task<Jugador?> GetJugadorAsync(int jugadorId)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        return await db.Jugadores
+            .Include(j => j.Equipo).ThenInclude(e => e.Liga)
+            .FirstOrDefaultAsync(j => j.Id == jugadorId);
+    }
+
     public async Task<List<Partido>> GetPartidosAsync(int ligaId)
     {
         await using var db = await factory.CreateDbContextAsync();
@@ -67,6 +82,17 @@ public class LigaService(IDbContextFactory<AppDbContext> factory)
         return lista.OrderBy(p => p.Jornada).ThenBy(p => p.Fecha).ToList();
     }
 
+    public async Task<List<Partido>> GetPartidosEquipoAsync(int equipoId)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var lista = await db.Partidos
+            .Include(p => p.Local)
+            .Include(p => p.Visitante)
+            .Where(p => p.LocalId == equipoId || p.VisitanteId == equipoId)
+            .ToListAsync();
+        return lista.OrderBy(p => p.Fecha).ThenBy(p => p.Jornada).ToList();
+    }
+
     public async Task<List<Gol>> GetGolesAsync(int partidoId)
     {
         await using var db = await factory.CreateDbContextAsync();
@@ -74,6 +100,29 @@ public class LigaService(IDbContextFactory<AppDbContext> factory)
             .Include(g => g.Jugador).ThenInclude(j => j.Equipo)
             .Where(g => g.PartidoId == partidoId)
             .ToListAsync();
+    }
+
+    public async Task<List<Sancion>> GetSancionesLigaAsync(int ligaId)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var lista = await db.Sanciones
+            .Include(s => s.Jugador).ThenInclude(j => j.Equipo)
+            .Include(s => s.Partido).ThenInclude(p => p!.Local)
+            .Include(s => s.Partido).ThenInclude(p => p!.Visitante)
+            .Where(s => s.Jugador.Equipo.LigaId == ligaId)
+            .ToListAsync();
+        return lista.OrderByDescending(s => s.Fecha).ThenByDescending(s => s.Id).ToList();
+    }
+
+    public async Task<List<Sancion>> GetSancionesJugadorAsync(int jugadorId)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var lista = await db.Sanciones
+            .Include(s => s.Partido).ThenInclude(p => p!.Local)
+            .Include(s => s.Partido).ThenInclude(p => p!.Visitante)
+            .Where(s => s.JugadorId == jugadorId)
+            .ToListAsync();
+        return lista.OrderByDescending(s => s.Fecha).ThenByDescending(s => s.Id).ToList();
     }
 
     /// <summary>Tabla de posiciones: 3 pts victoria, 1 empate. Desempate: diferencia de goles, goles a favor, nombre.</summary>
@@ -131,7 +180,9 @@ public class LigaService(IDbContextFactory<AppDbContext> factory)
             .ToList();
     }
 
-    // ---------- Ligas ----------
+    // =====================================================================
+    //  Ligas  (solo administrador del sistema)
+    // =====================================================================
 
     public async Task AddLigaAsync(string nombre, string temporada, string? categoria)
     {
@@ -151,12 +202,15 @@ public class LigaService(IDbContextFactory<AppDbContext> factory)
     public async Task DeleteLigaAsync(int id)
     {
         await using var db = await factory.CreateDbContextAsync();
-        // Primero los partidos (referencian equipos con Restrict); sus goles se borran en cascada.
+        // Primero los partidos (referencian equipos con Restrict). El resto se borra en cascada:
+        // equipos, jugadores, goles, sanciones y los usuarios de esa liga.
         await db.Partidos.Where(p => p.LigaId == id).ExecuteDeleteAsync();
         await db.Ligas.Where(l => l.Id == id).ExecuteDeleteAsync();
     }
 
-    // ---------- Equipos y jugadores ----------
+    // =====================================================================
+    //  Equipos y jugadores  (administrador de liga)
+    // =====================================================================
 
     public async Task AddEquipoAsync(int ligaId, string nombre)
     {
@@ -168,31 +222,44 @@ public class LigaService(IDbContextFactory<AppDbContext> factory)
         await db.SaveChangesAsync();
     }
 
-    public async Task DeleteEquipoAsync(int id)
+    public async Task DeleteEquipoAsync(int ligaId, int id)
     {
         await using var db = await factory.CreateDbContextAsync();
-        await db.Partidos.Where(p => p.LocalId == id || p.VisitanteId == id).ExecuteDeleteAsync();
-        await db.Equipos.Where(e => e.Id == id).ExecuteDeleteAsync();
+        if (!await db.Equipos.AnyAsync(e => e.Id == id && e.LigaId == ligaId))
+            throw new InvalidOperationException("Equipo no encontrado en tu liga.");
+
+        await db.Partidos
+            .Where(p => p.LigaId == ligaId && (p.LocalId == id || p.VisitanteId == id))
+            .ExecuteDeleteAsync();
+        await db.Equipos.Where(e => e.Id == id && e.LigaId == ligaId).ExecuteDeleteAsync();
     }
 
-    public async Task AddJugadorAsync(int equipoId, string nombre, int? numero)
+    public async Task AddJugadorAsync(int ligaId, int equipoId, string nombre, int? numero)
     {
         nombre = nombre.Trim();
         if (equipoId == 0) throw new InvalidOperationException("Elige un equipo.");
         if (nombre.Length == 0) throw new InvalidOperationException("El nombre del jugador es obligatorio.");
 
         await using var db = await factory.CreateDbContextAsync();
+        if (!await db.Equipos.AnyAsync(e => e.Id == equipoId && e.LigaId == ligaId))
+            throw new InvalidOperationException("Equipo no encontrado en tu liga.");
+
         db.Jugadores.Add(new Jugador { EquipoId = equipoId, Nombre = nombre, Numero = numero });
         await db.SaveChangesAsync();
     }
 
-    public async Task DeleteJugadorAsync(int id)
+    public async Task DeleteJugadorAsync(int ligaId, int id)
     {
         await using var db = await factory.CreateDbContextAsync();
-        await db.Jugadores.Where(j => j.Id == id).ExecuteDeleteAsync(); // sus goles se borran en cascada
+        // Sus goles, sanciones y su acceso de usuario se borran en cascada.
+        await db.Jugadores
+            .Where(j => j.Id == id && j.Equipo.LigaId == ligaId)
+            .ExecuteDeleteAsync();
     }
 
-    // ---------- Partidos y goles ----------
+    // =====================================================================
+    //  Partidos, resultados y goles  (administrador de liga)
+    // =====================================================================
 
     public async Task AddPartidoAsync(int ligaId, int jornada, DateTime fecha, int localId, int visitanteId, string? lugar)
     {
@@ -202,7 +269,7 @@ public class LigaService(IDbContextFactory<AppDbContext> factory)
 
         await using var db = await factory.CreateDbContextAsync();
         var validos = await db.Equipos.CountAsync(e => e.LigaId == ligaId && (e.Id == localId || e.Id == visitanteId));
-        if (validos != 2) throw new InvalidOperationException("Los equipos deben pertenecer a esta liga.");
+        if (validos != 2) throw new InvalidOperationException("Los equipos deben pertenecer a tu liga.");
 
         db.Partidos.Add(new Partido
         {
@@ -216,7 +283,7 @@ public class LigaService(IDbContextFactory<AppDbContext> factory)
         await db.SaveChangesAsync();
     }
 
-    public async Task SetResultadoAsync(int partidoId, int? golesLocal, int? golesVisitante)
+    public async Task SetResultadoAsync(int ligaId, int partidoId, int? golesLocal, int? golesVisitante)
     {
         if ((golesLocal is null) != (golesVisitante is null))
             throw new InvalidOperationException("Captura ambos marcadores o deja ambos vacíos.");
@@ -224,27 +291,29 @@ public class LigaService(IDbContextFactory<AppDbContext> factory)
             throw new InvalidOperationException("Los goles no pueden ser negativos.");
 
         await using var db = await factory.CreateDbContextAsync();
-        await db.Partidos.Where(p => p.Id == partidoId)
+        var n = await db.Partidos
+            .Where(p => p.Id == partidoId && p.LigaId == ligaId)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(p => p.GolesLocal, golesLocal)
                 .SetProperty(p => p.GolesVisitante, golesVisitante));
+        if (n == 0) throw new InvalidOperationException("Partido no encontrado en tu liga.");
     }
 
-    public async Task DeletePartidoAsync(int id)
+    public async Task DeletePartidoAsync(int ligaId, int id)
     {
         await using var db = await factory.CreateDbContextAsync();
-        await db.Partidos.Where(p => p.Id == id).ExecuteDeleteAsync();
+        await db.Partidos.Where(p => p.Id == id && p.LigaId == ligaId).ExecuteDeleteAsync();
     }
 
-    public async Task AddGolAsync(int partidoId, int jugadorId, int cantidad)
+    public async Task AddGolAsync(int ligaId, int partidoId, int jugadorId, int cantidad)
     {
         if (partidoId == 0) throw new InvalidOperationException("Elige un partido.");
         if (jugadorId == 0) throw new InvalidOperationException("Elige un jugador.");
         if (cantidad < 1) throw new InvalidOperationException("La cantidad de goles debe ser 1 o mayor.");
 
         await using var db = await factory.CreateDbContextAsync();
-        var partido = await db.Partidos.FirstOrDefaultAsync(p => p.Id == partidoId)
-            ?? throw new InvalidOperationException("Partido no encontrado.");
+        var partido = await db.Partidos.FirstOrDefaultAsync(p => p.Id == partidoId && p.LigaId == ligaId)
+            ?? throw new InvalidOperationException("Partido no encontrado en tu liga.");
         var jugador = await db.Jugadores.FirstOrDefaultAsync(j => j.Id == jugadorId)
             ?? throw new InvalidOperationException("Jugador no encontrado.");
 
@@ -255,9 +324,50 @@ public class LigaService(IDbContextFactory<AppDbContext> factory)
         await db.SaveChangesAsync();
     }
 
-    public async Task DeleteGolAsync(int id)
+    public async Task DeleteGolAsync(int ligaId, int id)
     {
         await using var db = await factory.CreateDbContextAsync();
-        await db.Goles.Where(g => g.Id == id).ExecuteDeleteAsync();
+        await db.Goles.Where(g => g.Id == id && g.Partido.LigaId == ligaId).ExecuteDeleteAsync();
+    }
+
+    // =====================================================================
+    //  Sanciones  (administrador de liga)
+    // =====================================================================
+
+    public async Task AddSancionAsync(int ligaId, int jugadorId, TipoSancion tipo, string motivo,
+        DateTime fecha, int partidosSuspendido, int? partidoId)
+    {
+        motivo = motivo.Trim();
+        if (jugadorId == 0) throw new InvalidOperationException("Elige un jugador.");
+        if (motivo.Length == 0) throw new InvalidOperationException("El motivo es obligatorio.");
+        if (motivo.Length > 300) throw new InvalidOperationException("El motivo es demasiado largo (máximo 300).");
+        if (partidosSuspendido < 0) throw new InvalidOperationException("Los partidos de suspensión no pueden ser negativos.");
+
+        if (tipo == TipoSancion.Amarilla) partidosSuspendido = 0;
+        if (tipo == TipoSancion.Suspension && partidosSuspendido < 1)
+            throw new InvalidOperationException("Indica cuántos partidos dura la suspensión (1 o más).");
+
+        await using var db = await factory.CreateDbContextAsync();
+        if (!await db.Jugadores.AnyAsync(j => j.Id == jugadorId && j.Equipo.LigaId == ligaId))
+            throw new InvalidOperationException("Jugador no encontrado en tu liga.");
+        if (partidoId is not null && !await db.Partidos.AnyAsync(p => p.Id == partidoId && p.LigaId == ligaId))
+            throw new InvalidOperationException("Partido no encontrado en tu liga.");
+
+        db.Sanciones.Add(new Sancion
+        {
+            JugadorId = jugadorId,
+            PartidoId = partidoId,
+            Tipo = tipo,
+            Motivo = motivo,
+            Fecha = fecha.Date,
+            PartidosSuspendido = partidosSuspendido
+        });
+        await db.SaveChangesAsync();
+    }
+
+    public async Task DeleteSancionAsync(int ligaId, int id)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        await db.Sanciones.Where(s => s.Id == id && s.Jugador.Equipo.LigaId == ligaId).ExecuteDeleteAsync();
     }
 }

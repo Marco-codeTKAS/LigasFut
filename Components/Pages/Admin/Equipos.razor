@@ -1,99 +1,88 @@
 @page "/admin/equipos"
 @rendermode InteractiveServer
-@attribute [Authorize]
+@attribute [Authorize(Roles = Roles.AdminLiga)]
 @using Microsoft.EntityFrameworkCore
 @inject LigaService Svc
+@inject SesionActual Sesion
 
 <PageTitle>Equipos</PageTitle>
 
 <p><a href="admin">← Administración</a></p>
-<h1>Equipos</h1>
 
-@if (!string.IsNullOrEmpty(mensaje))
-{
-    <p class="aviso">@mensaje</p>
-}
-
-@if (ligas is null)
+@if (!cargado)
 {
     <p>Cargando…</p>
 }
-else if (ligas.Count == 0)
+else if (liga is null)
 {
-    <div class="card"><p>Primero da de alta una liga en <a href="admin/ligas">Ligas</a>.</p></div>
+    <h1>Equipos</h1>
+    <div class="card"><p>Tu liga ya no existe. Habla con el administrador del sistema.</p></div>
 }
 else
 {
+    <h1>Equipos <small class="muted">@liga.Nombre @liga.Temporada</small></h1>
+
+    @if (!string.IsNullOrEmpty(mensaje))
+    {
+        <p class="aviso">@mensaje</p>
+    }
+
     <div class="card">
-        <h2>Liga</h2>
-        <select @bind="ligaSel" @bind:after="CargarEquipos">
-            <option value="0">— Elige una liga —</option>
-            @foreach (var l in ligas)
-            {
-                <option value="@l.Id">@l.Nombre @l.Temporada</option>
-            }
-        </select>
+        <h2>Dar de alta un equipo</h2>
+        <form @onsubmit="Agregar" class="fila">
+            <input @bind="nuevoEquipo" @bind:event="oninput" placeholder="Nombre del equipo" required />
+            <button type="submit">Agregar equipo</button>
+        </form>
     </div>
 
-    @if (ligaSel != 0)
-    {
-        <div class="card">
-            <h2>Dar de alta un equipo</h2>
-            <form @onsubmit="Agregar" class="fila">
-                <input @bind="nuevoEquipo" @bind:event="oninput" placeholder="Nombre del equipo" required />
-                <button type="submit">Agregar equipo</button>
-            </form>
-        </div>
-
-        <div class="card">
-            <h2>Equipos de la liga</h2>
-            @if (equipos.Count == 0)
-            {
-                <p class="muted">Esta liga aún no tiene equipos.</p>
-            }
-            else
-            {
-                <ul class="lista">
-                    @foreach (var e in equipos)
-                    {
-                        <li>
-                            <span>@e.Nombre</span>
-                            <span class="acciones">
-                                <a class="btn" href="admin/jugadores">Jugadores</a>
-                                @if (confirmarId == e.Id)
-                                {
-                                    <span>¿Borrar con sus jugadores y partidos?</span>
-                                    <button class="peligro" @onclick="() => Borrar(e.Id)">Sí, borrar</button>
-                                    <button @onclick="() => confirmarId = null">No</button>
-                                }
-                                else
-                                {
-                                    <button class="peligro" @onclick="() => confirmarId = e.Id">Borrar</button>
-                                }
-                            </span>
-                        </li>
-                    }
-                </ul>
-            }
-        </div>
-    }
+    <div class="card">
+        <h2>Equipos de la liga</h2>
+        @if (equipos.Count == 0)
+        {
+            <p class="muted">Tu liga aún no tiene equipos.</p>
+        }
+        else
+        {
+            <ul class="lista">
+                @foreach (var e in equipos)
+                {
+                    <li>
+                        <span>@e.Nombre</span>
+                        <span class="acciones">
+                            <a class="btn" href="admin/jugadores">Jugadores</a>
+                            @if (confirmarId == e.Id)
+                            {
+                                <span>¿Borrar con sus jugadores y partidos?</span>
+                                <button class="peligro" @onclick="() => Borrar(e.Id)">Sí, borrar</button>
+                                <button @onclick="() => confirmarId = null">No</button>
+                            }
+                            else
+                            {
+                                <button class="peligro" @onclick="() => confirmarId = e.Id">Borrar</button>
+                            }
+                        </span>
+                    </li>
+                }
+            </ul>
+        }
+    </div>
 }
 
 @code {
-    List<Liga>? ligas;
+    bool cargado;
+    int ligaId;
+    Liga? liga;
     List<Equipo> equipos = new();
-    int ligaSel;
     string nuevoEquipo = "";
     string? mensaje;
     int? confirmarId;
 
-    protected override async Task OnInitializedAsync() => ligas = await Svc.GetLigasAsync();
-
-    async Task CargarEquipos()
+    protected override async Task OnInitializedAsync()
     {
-        mensaje = null;
-        confirmarId = null;
-        equipos = ligaSel == 0 ? new() : await Svc.GetEquiposAsync(ligaSel);
+        ligaId = await Sesion.LigaIdAsync();
+        liga = await Svc.GetLigaAsync(ligaId);
+        if (liga is not null) equipos = await Svc.GetEquiposAsync(ligaId);
+        cargado = true;
     }
 
     async Task Agregar()
@@ -101,9 +90,9 @@ else
         mensaje = null;
         try
         {
-            await Svc.AddEquipoAsync(ligaSel, nuevoEquipo);
+            await Svc.AddEquipoAsync(ligaId, nuevoEquipo);
             nuevoEquipo = "";
-            await CargarEquipos();
+            equipos = await Svc.GetEquiposAsync(ligaId);
             mensaje = "Equipo agregado.";
         }
         catch (InvalidOperationException ex)
@@ -112,13 +101,22 @@ else
         }
         catch (DbUpdateException)
         {
-            mensaje = "No se pudo guardar (¿ya existe un equipo con ese nombre en esta liga?).";
+            mensaje = "No se pudo guardar (¿ya existe un equipo con ese nombre en tu liga?).";
         }
     }
 
     async Task Borrar(int id)
     {
-        await Svc.DeleteEquipoAsync(id);
-        await CargarEquipos();
+        mensaje = null;
+        try
+        {
+            await Svc.DeleteEquipoAsync(ligaId, id);
+            confirmarId = null;
+            equipos = await Svc.GetEquiposAsync(ligaId);
+        }
+        catch (InvalidOperationException ex)
+        {
+            mensaje = ex.Message;
+        }
     }
 }

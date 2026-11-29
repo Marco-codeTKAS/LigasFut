@@ -3,7 +3,14 @@
         <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
             <NotAuthorized>
                 <div class="card">
-                    <p>Necesitas <a href="login">iniciar sesión</a> como administrador para ver esta página.</p>
+                    @if (context.User.Identity?.IsAuthenticated == true)
+                    {
+                        <p>No tienes permiso para ver esta página. <a href="">Volver al inicio</a></p>
+                    }
+                    else
+                    {
+                        <p>Necesitas <a href="login">iniciar sesión</a> para ver esta página.</p>
+                    }
                 </div>
             </NotAuthorized>
         </AuthorizeRouteView>

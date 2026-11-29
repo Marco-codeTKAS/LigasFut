@@ -1,0 +1,145 @@
+@page "/admin/sanciones"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = Roles.AdminLiga)]
+@inject LigaService Svc
+@inject SesionActual Sesion
+
+<PageTitle>Sanciones</PageTitle>
+
+<p><a href="admin">← Administración</a></p>
+<h1>Sanciones</h1>
+
+@if (!string.IsNullOrEmpty(mensaje))
+{
+    <p class="aviso">@mensaje</p>
+}
+
+@if (!cargado)
+{
+    <p>Cargando…</p>
+}
+else if (jugadores.Count == 0)
+{
+    <div class="card"><p>Primero registra jugadores en <a href="admin/jugadores">Jugadores</a>.</p></div>
+}
+else
+{
+    <div class="card">
+        <h2>Registrar una sanción</h2>
+        <form @onsubmit="Agregar" class="fila">
+            <select @bind="jugadorSel">
+                <option value="0">— Jugador —</option>
+                @foreach (var j in jugadores)
+                {
+                    <option value="@j.Id">@j.Equipo.Nombre — @j.Nombre</option>
+                }
+            </select>
+            <select @bind="tipoSel">
+                @foreach (var t in Enum.GetValues<TipoSancion>())
+                {
+                    <option value="@t">@t.Etiqueta()</option>
+                }
+            </select>
+            @if (tipoSel != TipoSancion.Amarilla)
+            {
+                <input type="number" min="0" @bind="partidosSusp" class="corto" title="Partidos de suspensión" />
+                <span class="muted">partido(s) de suspensión</span>
+            }
+            <select @bind="partidoSel">
+                <option value="0">— Partido (opcional) —</option>
+                @foreach (var p in partidos)
+                {
+                    <option value="@p.Id">J@(p.Jornada): @p.Local.Nombre vs @p.Visitante.Nombre</option>
+                }
+            </select>
+            <input type="date" @bind="fecha" />
+            <input @bind="motivo" @bind:event="oninput" placeholder="Motivo" maxlength="300" required />
+            <button type="submit">Registrar</button>
+        </form>
+    </div>
+
+    <div class="card scroll">
+        <h2>Sanciones de la liga</h2>
+        @if (sanciones.Count == 0)
+        {
+            <p class="muted">Aún no hay sanciones registradas.</p>
+        }
+        else
+        {
+            <table>
+                <thead>
+                    <tr><th class="l">Fecha</th><th class="l">Jugador</th><th class="l">Tipo</th><th>Partidos</th><th class="l">Motivo</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var s in sanciones)
+                    {
+                        <tr>
+                            <td class="l">@s.Fecha.ToString("d MMM yyyy", es)</td>
+                            <td class="l">@s.Jugador.Nombre <span class="muted">(@s.Jugador.Equipo.Nombre)</span></td>
+                            <td class="l"><span class="etq @s.Tipo.ToString().ToLowerInvariant()">@s.Tipo.Etiqueta()</span></td>
+                            <td>@(s.PartidosSuspendido > 0 ? s.PartidosSuspendido.ToString() : "—")</td>
+                            <td class="l">@s.Motivo</td>
+                            <td><button class="peligro" @onclick="() => Borrar(s.Id)">Borrar</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+}
+
+@code {
+    static readonly CultureInfo es = new("es-MX");
+
+    bool cargado;
+    int ligaId;
+    List<Jugador> jugadores = new();
+    List<Partido> partidos = new();
+    List<Sancion> sanciones = new();
+    string? mensaje;
+
+    int jugadorSel, partidoSel;
+    TipoSancion tipoSel = TipoSancion.Amarilla;
+    int partidosSusp = 1;
+    DateTime fecha = DateTime.Today;
+    string motivo = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        ligaId = await Sesion.LigaIdAsync();
+        await Recargar();
+        cargado = true;
+    }
+
+    async Task Recargar()
+    {
+        jugadores = await Svc.GetJugadoresAsync(ligaId);
+        partidos = await Svc.GetPartidosAsync(ligaId);
+        sanciones = await Svc.GetSancionesLigaAsync(ligaId);
+    }
+
+    async Task Agregar()
+    {
+        mensaje = null;
+        try
+        {
+            await Svc.AddSancionAsync(ligaId, jugadorSel, tipoSel, motivo, fecha, partidosSusp,
+                partidoSel == 0 ? null : partidoSel);
+            motivo = "";
+            jugadorSel = 0;
+            partidoSel = 0;
+            await Recargar();
+            mensaje = "Sanción registrada.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            mensaje = ex.Message;
+        }
+    }
+
+    async Task Borrar(int id)
+    {
+        await Svc.DeleteSancionAsync(ligaId, id);
+        await Recargar();
+    }
+}

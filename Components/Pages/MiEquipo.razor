@@ -1,0 +1,162 @@
+@page "/mi-equipo"
+@attribute [Authorize(Roles = Roles.Jugador)]
+@inject LigaService Svc
+@inject SesionActual Sesion
+
+<PageTitle>Mi equipo</PageTitle>
+
+@if (jugador is null)
+{
+    <h1>Mi equipo</h1>
+    <div class="card"><p>No encontramos tu ficha de jugador. Habla con el administrador de tu liga.</p></div>
+}
+else
+{
+    <h1>@jugador.Nombre</h1>
+    <p class="muted">
+        @jugador.Equipo.Nombre · @jugador.Equipo.Liga.Nombre @jugador.Equipo.Liga.Temporada
+        @if (jugador.Numero is not null) { <text> · N° @jugador.Numero</text> }
+    </p>
+
+    <h2>Mis sanciones</h2>
+    <div class="card">
+        @if (sanciones.Count == 0)
+        {
+            <p class="muted">No tienes sanciones. ¡Sigue así!</p>
+        }
+        else
+        {
+            <ul class="lista">
+                @foreach (var s in sanciones)
+                {
+                    <li>
+                        <span>
+                            <span class="etq @s.Tipo.ToString().ToLowerInvariant()">@s.Tipo.Etiqueta()</span>
+                            @s.Motivo
+                            <br />
+                            <span class="muted">
+                                @s.Fecha.ToString("d MMM yyyy", es)
+                                @if (s.Partido is not null) { <text> · @s.Partido.Local.Nombre vs @s.Partido.Visitante.Nombre</text> }
+                                @if (s.PartidosSuspendido > 0) { <text> · @s.PartidosSuspendido partido(s) de suspensión</text> }
+                            </span>
+                        </span>
+                    </li>
+                }
+            </ul>
+        }
+    </div>
+
+    <h2>Próximos partidos</h2>
+    <div class="card">
+        @if (proximos.Count == 0)
+        {
+            <p class="muted">No hay partidos programados.</p>
+        }
+        else
+        {
+            @foreach (var p in proximos)
+            {
+                <div class="partido">
+                    <span class="eq der @(p.LocalId == equipoId ? "mio-txt" : "")">@p.Local.Nombre</span>
+                    <span class="marcador">vs</span>
+                    <span class="eq @(p.VisitanteId == equipoId ? "mio-txt" : "")">@p.Visitante.Nombre</span>
+                    <span class="muted info">
+                        Jornada @p.Jornada · @p.Fecha.ToString("ddd d MMM, HH:mm", es)
+                        @if (!string.IsNullOrEmpty(p.Lugar)) { <text> · @p.Lugar</text> }
+                    </span>
+                </div>
+            }
+        }
+    </div>
+
+    <h2>Resultados de mi equipo</h2>
+    <div class="card">
+        @if (jugados.Count == 0)
+        {
+            <p class="muted">Todavía no hay resultados.</p>
+        }
+        else
+        {
+            @foreach (var p in jugados)
+            {
+                <div class="partido">
+                    <span class="eq der @(p.LocalId == equipoId ? "mio-txt" : "")">@p.Local.Nombre</span>
+                    <span class="marcador">@($"{p.GolesLocal} - {p.GolesVisitante}")</span>
+                    <span class="eq @(p.VisitanteId == equipoId ? "mio-txt" : "")">@p.Visitante.Nombre</span>
+                    <span class="muted info">
+                        Jornada @p.Jornada · @p.Fecha.ToString("d MMM", es) ·
+                        <span class="res @Res(p)">@Res(p)</span>
+                    </span>
+                </div>
+            }
+            <p class="muted">G = ganado · E = empatado · P = perdido</p>
+        }
+    </div>
+
+    <h2>Tabla de posiciones</h2>
+    <div class="card scroll">
+        @if (tabla.Count == 0)
+        {
+            <p class="muted">Aún no hay equipos.</p>
+        }
+        else
+        {
+            <table>
+                <thead>
+                    <tr><th>#</th><th class="l">Equipo</th><th>PJ</th><th>G</th><th>E</th><th>P</th><th>GF</th><th>GC</th><th>Dif</th><th>Pts</th></tr>
+                </thead>
+                <tbody>
+                    @for (var i = 0; i < tabla.Count; i++)
+                    {
+                        var f = tabla[i];
+                        <tr class="@(f.Equipo.Id == equipoId ? "mio" : "")">
+                            <td>@(i + 1)</td>
+                            <td class="l">@f.Equipo.Nombre</td>
+                            <td>@f.PJ</td><td>@f.G</td><td>@f.E</td><td>@f.P</td>
+                            <td>@f.GF</td><td>@f.GC</td><td>@f.Dif</td>
+                            <td><strong>@f.Pts</strong></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+}
+
+@code {
+    static readonly CultureInfo es = new("es-MX");
+
+    Jugador? jugador;
+    int equipoId;
+    List<Sancion> sanciones = new();
+    List<Partido> proximos = new();
+    List<Partido> jugados = new();
+    List<FilaTabla> tabla = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        // La ficha sale de la sesión: un jugador solo puede ver la suya.
+        var jugadorId = await Sesion.JugadorIdAsync();
+        jugador = await Svc.GetJugadorAsync(jugadorId);
+        if (jugador is null) return;
+
+        equipoId = jugador.EquipoId;
+        sanciones = await Svc.GetSancionesJugadorAsync(jugador.Id);
+
+        var partidos = await Svc.GetPartidosEquipoAsync(equipoId);
+        proximos = partidos.Where(p => p.GolesLocal is null || p.GolesVisitante is null).ToList();
+        jugados = partidos.Where(p => p.GolesLocal is not null && p.GolesVisitante is not null)
+                          .OrderByDescending(p => p.Fecha).ToList();
+
+        tabla = await Svc.GetTablaAsync(jugador.Equipo.LigaId);
+    }
+
+    // G / E / P desde el punto de vista de mi equipo
+    string Res(Partido p)
+    {
+        var local = p.LocalId == equipoId;
+        var gf = local ? p.GolesLocal!.Value : p.GolesVisitante!.Value;
+        var gc = local ? p.GolesVisitante!.Value : p.GolesLocal!.Value;
+        return gf > gc ? "G" : gf < gc ? "P" : "E";
+    }
+}

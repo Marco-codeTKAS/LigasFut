@@ -1,0 +1,160 @@
+@page "/admin/usuarios/{LigaIdParam:int?}"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = Roles.Sistema)]
+@using Microsoft.EntityFrameworkCore
+@inject LigaService Svc
+@inject UsuarioService Usr
+
+<PageTitle>Administradores de liga</PageTitle>
+
+<p><a href="admin">← Administración</a></p>
+<h1>Administradores de liga</h1>
+
+@if (!string.IsNullOrEmpty(mensaje))
+{
+    <p class="aviso">@mensaje</p>
+}
+
+@if (ligas is null)
+{
+    <p>Cargando…</p>
+}
+else if (ligas.Count == 0)
+{
+    <div class="card"><p>Primero da de alta una liga en <a href="admin/ligas">Ligas</a>.</p></div>
+}
+else
+{
+    <div class="card">
+        <h2>Liga</h2>
+        <select @bind="ligaSel" @bind:after="CargarAdmins">
+            <option value="0">— Elige una liga —</option>
+            @foreach (var l in ligas)
+            {
+                <option value="@l.Id">@l.Nombre @l.Temporada</option>
+            }
+        </select>
+    </div>
+
+    @if (ligaSel != 0)
+    {
+        <div class="card">
+            <h2>Crear administrador de esta liga</h2>
+            <form @onsubmit="Crear" class="fila">
+                <input @bind="nuevoUsuario" @bind:event="oninput" placeholder="Usuario" autocomplete="off" required />
+                <input type="password" @bind="nuevoPassword" @bind:event="oninput" placeholder="Contraseña (mín. 8 caracteres)" autocomplete="new-password" required />
+                <button type="submit">Crear administrador</button>
+            </form>
+            <p class="muted">Entrega el usuario y la contraseña a quien administrará la liga. Podrá crear equipos, jugadores, calendario, resultados y sanciones solo de esta liga.</p>
+        </div>
+
+        <div class="card">
+            <h2>Administradores de esta liga</h2>
+            @if (admins.Count == 0)
+            {
+                <p class="muted">Esta liga aún no tiene administrador.</p>
+            }
+            else
+            {
+                <ul class="lista">
+                    @foreach (var u in admins)
+                    {
+                        <li>
+                            <span><strong>@u.NombreUsuario</strong></span>
+                            <span class="acciones">
+                                @if (cambiandoId == u.Id)
+                                {
+                                    <input type="password" @bind="passwordNuevo" @bind:event="oninput" placeholder="Nueva contraseña" autocomplete="new-password" />
+                                    <button @onclick="() => GuardarPassword(u.Id)">Guardar</button>
+                                    <button @onclick="() => cambiandoId = null">Cancelar</button>
+                                }
+                                else if (confirmarId == u.Id)
+                                {
+                                    <span>¿Quitar este administrador?</span>
+                                    <button class="peligro" @onclick="() => Quitar(u.Id)">Sí, quitar</button>
+                                    <button @onclick="() => confirmarId = null">No</button>
+                                }
+                                else
+                                {
+                                    <button @onclick="() => AbrirCambio(u.Id)">Cambiar contraseña</button>
+                                    <button class="peligro" @onclick="() => confirmarId = u.Id">Quitar</button>
+                                }
+                            </span>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public int? LigaIdParam { get; set; }
+
+    List<Liga>? ligas;
+    List<Usuario> admins = new();
+    int ligaSel;
+    string nuevoUsuario = "", nuevoPassword = "", passwordNuevo = "";
+    int? cambiandoId, confirmarId;
+    string? mensaje;
+
+    protected override async Task OnInitializedAsync()
+    {
+        ligas = await Svc.GetLigasAsync();
+        if (LigaIdParam is int id && ligas.Any(l => l.Id == id)) ligaSel = id;
+        await CargarAdmins();
+    }
+
+    async Task CargarAdmins()
+    {
+        mensaje = null;
+        cambiandoId = null;
+        confirmarId = null;
+        admins = ligaSel == 0 ? new() : await Usr.GetAdminsLigaAsync(ligaSel);
+    }
+
+    void AbrirCambio(int id)
+    {
+        cambiandoId = id;
+        confirmarId = null;
+        passwordNuevo = "";
+    }
+
+    async Task Ejecutar(Func<Task> accion, string? ok = null)
+    {
+        mensaje = null;
+        try
+        {
+            await accion();
+            admins = await Usr.GetAdminsLigaAsync(ligaSel);
+            mensaje = ok;
+        }
+        catch (InvalidOperationException ex)
+        {
+            mensaje = ex.Message;
+        }
+        catch (DbUpdateException)
+        {
+            mensaje = "No se pudo guardar (¿ya existe un usuario con ese nombre?).";
+        }
+    }
+
+    Task Crear() => Ejecutar(async () =>
+    {
+        await Usr.CrearAdminLigaAsync(ligaSel, nuevoUsuario, nuevoPassword);
+        nuevoUsuario = nuevoPassword = "";
+    }, "Administrador creado.");
+
+    Task GuardarPassword(int id) => Ejecutar(async () =>
+    {
+        await Usr.CambiarPasswordAdminLigaAsync(id, passwordNuevo);
+        cambiandoId = null;
+        passwordNuevo = "";
+    }, "Contraseña actualizada.");
+
+    Task Quitar(int id) => Ejecutar(async () =>
+    {
+        await Usr.EliminarAdminLigaAsync(id);
+        confirmarId = null;
+    });
+}
