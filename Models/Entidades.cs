@@ -7,6 +7,12 @@ public class Liga
     public string Temporada { get; set; } = "";
     public string? Categoria { get; set; }
 
+    /// <summary>Tipo de liga (Fútbol 7, Fútbol 11, ...).</summary>
+    public TipoLiga Tipo { get; set; } = TipoLiga.Futbol7;
+
+    /// <summary>Máximo de jugadores que se pueden registrar por equipo en esta liga.</summary>
+    public int MaxJugadoresPorEquipo { get; set; } = 14;
+
     public List<Equipo> Equipos { get; set; } = new();
     public List<Partido> Partidos { get; set; } = new();
 }
@@ -28,6 +34,12 @@ public class Jugador
     public Equipo Equipo { get; set; } = null!;
     public string Nombre { get; set; } = "";
     public int? Numero { get; set; }
+
+    /// <summary>Liga del jugador (copia de Equipo.LigaId). Permite que la base de datos garantice un CURP único por liga.</summary>
+    public int LigaId { get; set; }
+
+    /// <summary>CURP en mayúsculas. No puede repetirse dentro de la misma liga.</summary>
+    public string Curp { get; set; } = "";
 }
 
 public class Partido

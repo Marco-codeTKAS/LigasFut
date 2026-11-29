@@ -19,9 +19,22 @@
         <input @bind="nombre" @bind:event="oninput" placeholder="Nombre (ej. Liga Municipal)" required />
         <input @bind="temporada" @bind:event="oninput" placeholder="Temporada (ej. 2026-27)" />
         <input @bind="categoria" @bind:event="oninput" placeholder="Categoría (opcional)" />
+        <select @bind="tipo" @bind:after="SugerirMaximo" title="Tipo de liga">
+            @foreach (var t in Enum.GetValues<TipoLiga>())
+            {
+                <option value="@t">@t.Etiqueta()</option>
+            }
+        </select>
+        <label class="inline">Máx. jugadores por equipo
+            <input type="number" min="1" max="@LigaService.MaxJugadoresPermitido" @bind="maxJugadores" class="corto" />
+        </label>
         <button type="submit">Crear liga</button>
     </form>
-    <p class="muted">Después de crear la liga, crea su administrador en «Administradores de liga».</p>
+    <p class="muted">
+        Al elegir el tipo se propone un máximo (Fútbol 5: 10 · Fútbol 7: 14 · Fútbol 11: 25 · Futsal: 14); puedes cambiarlo.
+        Ese máximo limita cuántos jugadores se pueden registrar en cada equipo de la liga.
+        Después de crear la liga, crea su administrador en «Administradores».
+    </p>
 </div>
 
 <div class="card">
@@ -42,11 +55,16 @@
                 <li>
                     <span>
                         <strong>@l.Nombre</strong>
-                        <span class="muted"> · @l.Temporada @(string.IsNullOrEmpty(l.Categoria) ? "" : "· " + l.Categoria) · @l.Equipos.Count equipos</span>
+                        <span class="muted"> · @l.Tipo.Etiqueta() · @l.Temporada @(string.IsNullOrEmpty(l.Categoria) ? "" : "· " + l.Categoria) · @l.Equipos.Count equipos · máx. @l.MaxJugadoresPorEquipo jugadores por equipo</span>
                     </span>
                     <span class="acciones">
-                        <a class="btn" href="admin/usuarios/@l.Id">Administradores</a>
-                        @if (confirmarId == l.Id)
+                        @if (editandoId == l.Id)
+                        {
+                            <input type="number" min="1" max="@LigaService.MaxJugadoresPermitido" @bind="maxEdit" class="corto" />
+                            <button @onclick="() => GuardarMaximo(l.Id)">Guardar</button>
+                            <button @onclick="() => editandoId = null">Cancelar</button>
+                        }
+                        else if (confirmarId == l.Id)
                         {
                             <span>¿Borrar con todos sus datos y usuarios?</span>
                             <button class="peligro" @onclick="() => Borrar(l.Id)">Sí, borrar</button>
@@ -54,6 +72,8 @@
                         }
                         else
                         {
+                            <a class="btn" href="admin/usuarios/@l.Id">Administradores</a>
+                            <button @onclick="() => AbrirEdicion(l)">Cambiar máximo</button>
                             <button class="peligro" @onclick="() => confirmarId = l.Id">Borrar</button>
                         }
                     </span>
@@ -66,20 +86,49 @@
 @code {
     List<Liga>? ligas;
     string nombre = "", temporada = "", categoria = "";
+    TipoLiga tipo = TipoLiga.Futbol7;
+    int maxJugadores = TipoLiga.Futbol7.MaximoSugerido();
     string? mensaje;
-    int? confirmarId;
+    int? confirmarId, editandoId;
+    int maxEdit;
 
     protected override async Task OnInitializedAsync() => ligas = await Svc.GetLigasAsync();
+
+    void SugerirMaximo() => maxJugadores = tipo.MaximoSugerido();
+
+    void AbrirEdicion(Liga l)
+    {
+        mensaje = null;
+        confirmarId = null;
+        editandoId = l.Id;
+        maxEdit = l.MaxJugadoresPorEquipo;
+    }
 
     async Task Agregar()
     {
         mensaje = null;
         try
         {
-            await Svc.AddLigaAsync(nombre, temporada, categoria);
+            await Svc.AddLigaAsync(nombre, temporada, categoria, tipo, maxJugadores);
             nombre = temporada = categoria = "";
             ligas = await Svc.GetLigasAsync();
             mensaje = "Liga creada.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            mensaje = ex.Message;
+        }
+    }
+
+    async Task GuardarMaximo(int id)
+    {
+        mensaje = null;
+        try
+        {
+            await Svc.UpdateMaxJugadoresAsync(id, maxEdit);
+            editandoId = null;
+            ligas = await Svc.GetLigasAsync();
+            mensaje = "Máximo actualizado.";
         }
         catch (InvalidOperationException ex)
         {

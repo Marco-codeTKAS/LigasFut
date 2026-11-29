@@ -21,7 +21,7 @@ else
             <a class="card liga" href="liga/@l.Id">
                 <h2>@l.Nombre</h2>
                 <p>
-                    @l.Temporada
+                    @l.Tipo.Etiqueta() · @l.Temporada
                     @if (!string.IsNullOrEmpty(l.Categoria)) { <text> · @l.Categoria</text> }
                 </p>
                 <p class="muted">@l.Equipos.Count equipos</p>

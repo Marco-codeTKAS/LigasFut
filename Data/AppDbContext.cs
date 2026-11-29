@@ -29,6 +29,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             .HasIndex(e => new { e.LigaId, e.Nombre })
             .IsUnique();
 
+        mb.Entity<Liga>()
+            .Property(l => l.Tipo)
+            .HasConversion<string>();
+
+        // Un mismo CURP no puede repetirse dentro de la misma liga, ni siquiera en otro equipo.
+        mb.Entity<Jugador>()
+            .HasIndex(j => new { j.LigaId, j.Curp })
+            .IsUnique();
+
         mb.Entity<Sancion>(s =>
         {
             s.Property(x => x.Tipo).HasConversion<string>();
