@@ -18,7 +18,7 @@ else
     <p><a href="">← Todas las ligas</a></p>
     <h1>@liga.Nombre</h1>
     <p class="muted">
-        @liga.Temporada
+        @liga.Tipo.Etiqueta() · @liga.Temporada
         @if (!string.IsNullOrEmpty(liga.Categoria)) { <text> · @liga.Categoria</text> }
     </p>
 

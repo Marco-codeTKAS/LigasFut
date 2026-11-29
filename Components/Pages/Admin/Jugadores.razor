@@ -32,30 +32,40 @@ else
             <option value="0">— Elige un equipo —</option>
             @foreach (var e in equipos)
             {
-                <option value="@e.Id">@e.Nombre</option>
+                <option value="@e.Id">@e.Nombre (@(jugadores.Count(j => j.EquipoId == e.Id)) / @max)</option>
             }
         </select>
+        <p class="muted">@(liga?.Tipo.Etiqueta()) · máximo @max jugadores por equipo · el CURP no puede repetirse en la liga.</p>
     </div>
 
     @if (equipoSel != 0)
     {
+        var plantilla = jugadores.Where(j => j.EquipoId == equipoSel)
+                                 .OrderBy(j => j.Numero ?? int.MaxValue)
+                                 .ThenBy(j => j.Nombre)
+                                 .ToList();
+        var lleno = plantilla.Count >= max;
+
         <div class="card">
             <h2>Dar de alta un jugador</h2>
-            <form @onsubmit="Agregar" class="fila">
-                <input @bind="nuevoJugador" @bind:event="oninput" placeholder="Nombre del jugador" required />
-                <input type="number" min="0" max="99" @bind="nuevoNumero" placeholder="N°" class="corto" />
-                <button type="submit">Agregar jugador</button>
-            </form>
+            @if (lleno)
+            {
+                <p class="aviso">Este equipo ya tiene el máximo de @max jugadores.</p>
+            }
+            else
+            {
+                <form @onsubmit="Agregar" class="fila">
+                    <input @bind="nuevoJugador" @bind:event="oninput" placeholder="Nombre del jugador" required />
+                    <input @bind="nuevoCurp" @bind:event="oninput" placeholder="CURP (18 caracteres)" maxlength="18"
+                           class="curp" autocomplete="off" required />
+                    <input type="number" min="0" max="99" @bind="nuevoNumero" placeholder="N°" class="corto" />
+                    <button type="submit">Agregar jugador</button>
+                </form>
+            }
         </div>
 
         <div class="card">
-            <h2>Plantilla</h2>
-            @{
-                var plantilla = jugadores.Where(j => j.EquipoId == equipoSel)
-                                         .OrderBy(j => j.Numero ?? int.MaxValue)
-                                         .ThenBy(j => j.Nombre)
-                                         .ToList();
-            }
+            <h2>Plantilla <span class="muted">(@plantilla.Count / @max)</span></h2>
             @if (plantilla.Count == 0)
             {
                 <p class="muted">Este equipo aún no tiene jugadores.</p>
@@ -69,6 +79,7 @@ else
                         <li>
                             <span>
                                 @(j.Numero is null ? "" : j.Numero + " · ")@j.Nombre
+                                <span class="muted curp"> · @j.Curp</span>
                                 @if (acc is not null)
                                 {
                                     <span class="muted"> · acceso: @acc.NombreUsuario</span>
@@ -110,7 +121,7 @@ else
                         }
                     }
                 </ul>
-                <p class="muted">Con un acceso, el jugador entra a «Mi equipo» y ve sus resultados, su calendario, la tabla y sus sanciones. Borrar un jugador también borra sus goles, sanciones y acceso.</p>
+                <p class="muted">Con un acceso, el jugador entra a «Mi equipo» y ve sus resultados, su calendario, la tabla y sus sanciones. Borrar un jugador también borra sus goles, sanciones y acceso. El CURP solo lo ve el administrador de la liga.</p>
             }
         </div>
     }
@@ -119,12 +130,15 @@ else
 @code {
     bool cargado;
     int ligaId;
+    Liga? liga;
+    int max => liga?.MaxJugadoresPorEquipo ?? 0;
     List<Equipo> equipos = new();
     List<Jugador> jugadores = new();
     Dictionary<int, Usuario> accesos = new();
 
     int equipoSel;
     string nuevoJugador = "";
+    string nuevoCurp = "";
     int? nuevoNumero;
 
     int? altaParaId, cambioId;
@@ -140,6 +154,7 @@ else
 
     async Task Recargar()
     {
+        liga = await Svc.GetLigaAsync(ligaId);
         equipos = await Svc.GetEquiposAsync(ligaId);
         jugadores = await Svc.GetJugadoresAsync(ligaId);
         var lista = await Usr.GetAccesosJugadoresAsync(ligaId);
@@ -193,8 +208,9 @@ else
 
     Task Agregar() => Ejecutar(async () =>
     {
-        await Svc.AddJugadorAsync(ligaId, equipoSel, nuevoJugador, nuevoNumero);
+        await Svc.AddJugadorAsync(ligaId, equipoSel, nuevoJugador, nuevoNumero, nuevoCurp);
         nuevoJugador = "";
+        nuevoCurp = "";
         nuevoNumero = null;
     }, "Jugador agregado.");
 
