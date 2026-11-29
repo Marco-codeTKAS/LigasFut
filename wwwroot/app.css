@@ -174,3 +174,9 @@ tr.mio td { background: #e8f5ec; font-weight: 600; }
 .res.G { background: #d6efdc; color: #14592d; }
 .res.E { background: #eee; color: #444; }
 .res.P { background: #fbd5d2; color: #7d1710; }
+
+/* ---------- Tipo de liga y CURP ---------- */
+.curp { text-transform: uppercase; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9rem; }
+input.curp { width: 15rem; }
+form label.inline { display: inline-flex; align-items: center; gap: .4rem; margin: 0; font-weight: 400; }
+form label.inline input { display: inline-block; width: 4.5rem; margin: 0; }

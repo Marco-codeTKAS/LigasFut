@@ -28,7 +28,7 @@ public class FilaGoleo
 /// Todas las operaciones que modifican datos de una liga reciben el <c>ligaId</c> del administrador
 /// (tomado de su sesión) y comprueban que lo que se toca pertenece a esa liga.
 /// </summary>
-public class LigaService(IDbContextFactory<AppDbContext> factory)
+public class LigaService(IDbContextFactory<AppDbContext> factory, IConfiguration cfg)
 {
     // =====================================================================
     //  Consultas
@@ -184,18 +184,54 @@ public class LigaService(IDbContextFactory<AppDbContext> factory)
     //  Ligas  (solo administrador del sistema)
     // =====================================================================
 
-    public async Task AddLigaAsync(string nombre, string temporada, string? categoria)
+    public const int MaxJugadoresPermitido = 60;
+
+    static void ValidarMaximo(TipoLiga tipo, int max)
+    {
+        if (max < tipo.JugadoresEnCancha())
+            throw new InvalidOperationException(
+                $"El máximo por equipo no puede ser menor a los jugadores en cancha ({tipo.JugadoresEnCancha()} en {tipo.Etiqueta()}).");
+        if (max > MaxJugadoresPermitido)
+            throw new InvalidOperationException($"El máximo por equipo no puede pasar de {MaxJugadoresPermitido}.");
+    }
+
+    public async Task AddLigaAsync(string nombre, string temporada, string? categoria,
+        TipoLiga tipo, int maxJugadoresPorEquipo)
     {
         nombre = nombre.Trim();
         if (nombre.Length == 0) throw new InvalidOperationException("El nombre de la liga es obligatorio.");
+        ValidarMaximo(tipo, maxJugadoresPorEquipo);
 
         await using var db = await factory.CreateDbContextAsync();
         db.Ligas.Add(new Liga
         {
             Nombre = nombre,
             Temporada = temporada.Trim(),
-            Categoria = string.IsNullOrWhiteSpace(categoria) ? null : categoria.Trim()
+            Categoria = string.IsNullOrWhiteSpace(categoria) ? null : categoria.Trim(),
+            Tipo = tipo,
+            MaxJugadoresPorEquipo = maxJugadoresPorEquipo
         });
+        await db.SaveChangesAsync();
+    }
+
+    public async Task UpdateMaxJugadoresAsync(int ligaId, int maxJugadoresPorEquipo)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var liga = await db.Ligas.FirstOrDefaultAsync(l => l.Id == ligaId)
+            ?? throw new InvalidOperationException("Liga no encontrada.");
+        ValidarMaximo(liga.Tipo, maxJugadoresPorEquipo);
+
+        var cuentas = await db.Jugadores
+            .Where(j => j.LigaId == ligaId)
+            .GroupBy(j => j.EquipoId)
+            .Select(g => g.Count())
+            .ToListAsync();
+        var mayor = cuentas.Count == 0 ? 0 : cuentas.Max();
+        if (maxJugadoresPorEquipo < mayor)
+            throw new InvalidOperationException(
+                $"Hay un equipo con {mayor} jugadores; el máximo no puede ser menor.");
+
+        liga.MaxJugadoresPorEquipo = maxJugadoresPorEquipo;
         await db.SaveChangesAsync();
     }
 
@@ -234,18 +270,54 @@ public class LigaService(IDbContextFactory<AppDbContext> factory)
         await db.Equipos.Where(e => e.Id == id && e.LigaId == ligaId).ExecuteDeleteAsync();
     }
 
-    public async Task AddJugadorAsync(int ligaId, int equipoId, string nombre, int? numero)
+    public async Task AddJugadorAsync(int ligaId, int equipoId, string nombre, int? numero, string curp)
     {
         nombre = nombre.Trim();
         if (equipoId == 0) throw new InvalidOperationException("Elige un equipo.");
         if (nombre.Length == 0) throw new InvalidOperationException("El nombre del jugador es obligatorio.");
 
-        await using var db = await factory.CreateDbContextAsync();
-        if (!await db.Equipos.AnyAsync(e => e.Id == equipoId && e.LigaId == ligaId))
-            throw new InvalidOperationException("Equipo no encontrado en tu liga.");
+        curp = Curp.Normalizar(curp);
+        var validarDigito = cfg["Curp:ValidarDigitoVerificador"] != "false";
+        var errorCurp = Curp.Validar(curp, validarDigito);
+        if (errorCurp is not null) throw new InvalidOperationException(errorCurp);
 
-        db.Jugadores.Add(new Jugador { EquipoId = equipoId, Nombre = nombre, Numero = numero });
-        await db.SaveChangesAsync();
+        await using var db = await factory.CreateDbContextAsync();
+        var equipo = await db.Equipos.Include(e => e.Liga)
+                         .FirstOrDefaultAsync(e => e.Id == equipoId && e.LigaId == ligaId)
+                     ?? throw new InvalidOperationException("Equipo no encontrado en tu liga.");
+
+        // Límite de jugadores por equipo según la liga
+        var max = equipo.Liga.MaxJugadoresPorEquipo;
+        var registrados = await db.Jugadores.CountAsync(j => j.EquipoId == equipoId);
+        if (registrados >= max)
+            throw new InvalidOperationException(
+                $"«{equipo.Nombre}» ya tiene el máximo de {max} jugadores ({equipo.Liga.Tipo.Etiqueta()}).");
+
+        // Un jugador no puede estar en dos equipos de la misma liga
+        var repetido = await db.Jugadores.Include(j => j.Equipo)
+            .FirstOrDefaultAsync(j => j.LigaId == ligaId && j.Curp == curp);
+        if (repetido is not null)
+            throw new InvalidOperationException(
+                $"Ese CURP ya está registrado en esta liga: {repetido.Nombre} ({repetido.Equipo.Nombre}). " +
+                "Un jugador no puede estar en dos equipos de la misma liga.");
+
+        db.Jugadores.Add(new Jugador
+        {
+            LigaId = ligaId,
+            EquipoId = equipoId,
+            Nombre = nombre,
+            Numero = numero,
+            Curp = curp
+        });
+        try
+        {
+            await db.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            // Respaldo si dos registros llegaron al mismo tiempo: la base de datos lo impide.
+            throw new InvalidOperationException("Ese CURP ya está registrado en esta liga.");
+        }
     }
 
     public async Task DeleteJugadorAsync(int ligaId, int id)
