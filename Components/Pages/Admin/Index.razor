@@ -1,24 +1,43 @@
 @page "/admin"
 @rendermode InteractiveServer
-@attribute [Authorize]
+@attribute [Authorize(Roles = Roles.SistemaOAdminLiga)]
 
 <PageTitle>Administración</PageTitle>
 
 <h1>Administración</h1>
 
-<div class="grid">
-    <a class="card liga" href="admin/ligas">
-        <h2>Ligas</h2>
-        <p class="muted">Dar de alta y borrar ligas.</p>
-    </a>
-    <a class="card liga" href="admin/equipos">
-        <h2>Equipos</h2>
-        <p class="muted">Registrar los equipos de cada liga.</p>
-    </a>
-    <a class="card liga" href="admin/jugadores">
-        <h2>Jugadores</h2>
-        <p class="muted">Registrar los jugadores de cada equipo.</p>
-    </a>
-</div>
+<AuthorizeView Roles="sistema">
+    <p class="muted">Administrador del sistema</p>
+    <div class="grid">
+        <a class="card liga" href="admin/ligas">
+            <h2>Ligas</h2>
+            <p class="muted">Dar de alta y borrar ligas.</p>
+        </a>
+        <a class="card liga" href="admin/usuarios">
+            <h2>Administradores de liga</h2>
+            <p class="muted">Crear el usuario administrador de cada liga.</p>
+        </a>
+    </div>
+</AuthorizeView>
 
-<p class="muted">Los partidos, resultados y goleadores se capturan desde <a href="admin/ligas">Ligas</a> con el botón «Partidos y resultados».</p>
+<AuthorizeView Roles="adminliga">
+    <p class="muted">Administrador de liga</p>
+    <div class="grid">
+        <a class="card liga" href="admin/equipos">
+            <h2>Equipos</h2>
+            <p class="muted">Registrar los equipos de tu liga.</p>
+        </a>
+        <a class="card liga" href="admin/jugadores">
+            <h2>Jugadores</h2>
+            <p class="muted">Plantillas y accesos de los jugadores.</p>
+        </a>
+        <a class="card liga" href="admin/partidos">
+            <h2>Calendario y resultados</h2>
+            <p class="muted">Programar partidos, capturar marcadores y goles.</p>
+        </a>
+        <a class="card liga" href="admin/sanciones">
+            <h2>Sanciones</h2>
+            <p class="muted">Tarjetas y suspensiones.</p>
+        </a>
+    </div>
+</AuthorizeView>

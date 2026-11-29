@@ -1,13 +1,14 @@
-@page "/admin/liga/{Id:int}"
+@page "/admin/partidos"
 @rendermode InteractiveServer
-@attribute [Authorize]
+@attribute [Authorize(Roles = Roles.AdminLiga)]
 @inject LigaService Svc
+@inject SesionActual Sesion
 
 @if (cargado && liga is null)
 {
-    <PageTitle>Liga no encontrada</PageTitle>
-    <h1>Liga no encontrada</h1>
-    <p><a href="admin">← Volver</a></p>
+    <PageTitle>Calendario y resultados</PageTitle>
+    <h1>Calendario y resultados</h1>
+    <div class="card"><p>Tu liga ya no existe. Habla con el administrador del sistema.</p></div>
 }
 else if (liga is null)
 {
@@ -15,15 +16,13 @@ else if (liga is null)
 }
 else
 {
-    <PageTitle>Admin · @liga.Nombre</PageTitle>
+    <PageTitle>Calendario y resultados</PageTitle>
 
     <p>
-        <a href="admin">← Ligas</a> ·
-        <a href="liga/@liga.Id">Ver página pública</a> ·
-        <a href="admin/equipos">Equipos</a> ·
-        <a href="admin/jugadores">Jugadores</a>
+        <a href="admin">← Administración</a> ·
+        <a href="liga/@liga.Id">Ver página pública</a>
     </p>
-    <h1>@liga.Nombre <small class="muted">@liga.Temporada</small></h1>
+    <h1>Calendario y resultados <small class="muted">@liga.Nombre @liga.Temporada</small></h1>
 
     @if (!string.IsNullOrEmpty(mensaje))
     {
@@ -117,8 +116,6 @@ else
 }
 
 @code {
-    [Parameter] public int Id { get; set; }
-
     class ResultadoEdit
     {
         public int? L { get; set; }
@@ -126,6 +123,7 @@ else
     }
 
     bool cargado;
+    int ligaId;
     Liga? liga;
     List<Equipo> equipos = new();
     List<Jugador> jugadores = new();
@@ -153,17 +151,21 @@ else
         }
     }
 
-    protected override async Task OnParametersSetAsync() => await Cargar();
+    protected override async Task OnInitializedAsync()
+    {
+        ligaId = await Sesion.LigaIdAsync();
+        await Cargar();
+    }
 
     async Task Cargar()
     {
-        liga = await Svc.GetLigaAsync(Id);
+        liga = await Svc.GetLigaAsync(ligaId);
         cargado = true;
         if (liga is null) return;
 
-        equipos = await Svc.GetEquiposAsync(Id);
-        jugadores = await Svc.GetJugadoresAsync(Id);
-        partidos = await Svc.GetPartidosAsync(Id);
+        equipos = await Svc.GetEquiposAsync(ligaId);
+        jugadores = await Svc.GetJugadoresAsync(ligaId);
+        partidos = await Svc.GetPartidosAsync(ligaId);
         res = partidos.ToDictionary(p => p.Id, p => new ResultadoEdit { L = p.GolesLocal, V = p.GolesVisitante });
 
         if (partidoGolSel != 0 && partidos.All(p => p.Id != partidoGolSel)) partidoGolSel = 0;
@@ -189,27 +191,23 @@ else
         {
             mensaje = ex.Message;
         }
-        catch (Microsoft.EntityFrameworkCore.DbUpdateException)
-        {
-            mensaje = "No se pudo guardar (¿ya existe un equipo con ese nombre?).";
-        }
     }
 
     Task AgregarPartido() => Ejecutar(
-        () => Svc.AddPartidoAsync(Id, nuevaJornada, nuevaFecha, localSel, visitSel, nuevoLugar),
+        () => Svc.AddPartidoAsync(ligaId, nuevaJornada, nuevaFecha, localSel, visitSel, nuevoLugar),
         "Partido programado.");
 
     Task GuardarResultado(int partidoId) => Ejecutar(
-        () => Svc.SetResultadoAsync(partidoId, res[partidoId].L, res[partidoId].V),
+        () => Svc.SetResultadoAsync(ligaId, partidoId, res[partidoId].L, res[partidoId].V),
         "Resultado guardado.");
 
-    Task BorrarPartido(int partidoId) => Ejecutar(() => Svc.DeletePartidoAsync(partidoId));
+    Task BorrarPartido(int partidoId) => Ejecutar(() => Svc.DeletePartidoAsync(ligaId, partidoId));
 
     Task AgregarGol() => Ejecutar(async () =>
     {
-        await Svc.AddGolAsync(partidoGolSel, jugadorGolSel, cantidadGol);
+        await Svc.AddGolAsync(ligaId, partidoGolSel, jugadorGolSel, cantidadGol);
         cantidadGol = 1;
     });
 
-    Task BorrarGol(int golId) => Ejecutar(() => Svc.DeleteGolAsync(golId));
+    Task BorrarGol(int golId) => Ejecutar(() => Svc.DeleteGolAsync(ligaId, golId));
 }

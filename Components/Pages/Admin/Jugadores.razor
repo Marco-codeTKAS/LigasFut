@@ -1,7 +1,10 @@
 @page "/admin/jugadores"
 @rendermode InteractiveServer
-@attribute [Authorize]
+@attribute [Authorize(Roles = Roles.AdminLiga)]
+@using Microsoft.EntityFrameworkCore
 @inject LigaService Svc
+@inject UsuarioService Usr
+@inject SesionActual Sesion
 
 <PageTitle>Jugadores</PageTitle>
 
@@ -13,42 +16,25 @@
     <p class="aviso">@mensaje</p>
 }
 
-@if (ligas is null)
+@if (!cargado)
 {
     <p>Cargando…</p>
 }
-else if (ligas.Count == 0)
+else if (equipos.Count == 0)
 {
-    <div class="card"><p>Primero da de alta una liga en <a href="admin/ligas">Ligas</a>.</p></div>
+    <div class="card"><p>Primero registra los equipos en <a href="admin/equipos">Equipos</a>.</p></div>
 }
 else
 {
     <div class="card">
-        <h2>Liga y equipo</h2>
-        <div class="fila">
-            <select @bind="ligaSel" @bind:after="CargarLiga">
-                <option value="0">— Elige una liga —</option>
-                @foreach (var l in ligas)
-                {
-                    <option value="@l.Id">@l.Nombre @l.Temporada</option>
-                }
-            </select>
-
-            @if (ligaSel != 0)
+        <h2>Equipo</h2>
+        <select @bind="equipoSel" @bind:after="CambioEquipo">
+            <option value="0">— Elige un equipo —</option>
+            @foreach (var e in equipos)
             {
-                <select @bind="equipoSel" @bind:after="LimpiarMensaje">
-                    <option value="0">— Elige un equipo —</option>
-                    @foreach (var e in equipos)
-                    {
-                        <option value="@e.Id">@e.Nombre</option>
-                    }
-                </select>
+                <option value="@e.Id">@e.Nombre</option>
             }
-        </div>
-        @if (ligaSel != 0 && equipos.Count == 0)
-        {
-            <p class="muted">Esta liga no tiene equipos. Agrégalos en <a href="admin/equipos">Equipos</a>.</p>
-        }
+        </select>
     </div>
 
     @if (equipoSel != 0)
@@ -79,65 +65,154 @@ else
                 <ul class="lista">
                     @foreach (var j in plantilla)
                     {
+                        var acc = accesos.GetValueOrDefault(j.Id);
                         <li>
-                            <span>@(j.Numero is null ? "" : j.Numero + " · ")@j.Nombre</span>
-                            <button class="peligro" @onclick="() => Borrar(j.Id)">Borrar</button>
+                            <span>
+                                @(j.Numero is null ? "" : j.Numero + " · ")@j.Nombre
+                                @if (acc is not null)
+                                {
+                                    <span class="muted"> · acceso: @acc.NombreUsuario</span>
+                                }
+                            </span>
+                            <span class="acciones">
+                                @if (acc is null)
+                                {
+                                    <button @onclick="() => AbrirAlta(j.Id)">Crear acceso</button>
+                                }
+                                else
+                                {
+                                    <button @onclick="() => AbrirCambio(acc.Id)">Cambiar contraseña</button>
+                                    <button class="peligro" @onclick="() => QuitarAcceso(acc.Id)">Quitar acceso</button>
+                                }
+                                <button class="peligro" @onclick="() => Borrar(j.Id)">Borrar</button>
+                            </span>
                         </li>
+                        @if (altaParaId == j.Id)
+                        {
+                            <li>
+                                <form @onsubmit="CrearAcceso" class="fila">
+                                    <input @bind="accUsuario" @bind:event="oninput" placeholder="Usuario del jugador" autocomplete="off" required />
+                                    <input type="password" @bind="accPassword" @bind:event="oninput" placeholder="Contraseña (mín. 8)" autocomplete="new-password" required />
+                                    <button type="submit">Guardar acceso</button>
+                                    <button type="button" @onclick="Cancelar">Cancelar</button>
+                                </form>
+                            </li>
+                        }
+                        @if (acc is not null && cambioId == acc.Id)
+                        {
+                            <li>
+                                <form @onsubmit="CambiarPassword" class="fila">
+                                    <input type="password" @bind="accPassword" @bind:event="oninput" placeholder="Nueva contraseña (mín. 8)" autocomplete="new-password" required />
+                                    <button type="submit">Guardar contraseña</button>
+                                    <button type="button" @onclick="Cancelar">Cancelar</button>
+                                </form>
+                            </li>
+                        }
                     }
                 </ul>
-                <p class="muted">Borrar un jugador también borra sus goles registrados.</p>
+                <p class="muted">Con un acceso, el jugador entra a «Mi equipo» y ve sus resultados, su calendario, la tabla y sus sanciones. Borrar un jugador también borra sus goles, sanciones y acceso.</p>
             }
         </div>
     }
 }
 
 @code {
-    List<Liga>? ligas;
+    bool cargado;
+    int ligaId;
     List<Equipo> equipos = new();
     List<Jugador> jugadores = new();
-    int ligaSel, equipoSel;
+    Dictionary<int, Usuario> accesos = new();
+
+    int equipoSel;
     string nuevoJugador = "";
     int? nuevoNumero;
+
+    int? altaParaId, cambioId;
+    string accUsuario = "", accPassword = "";
     string? mensaje;
 
-    protected override async Task OnInitializedAsync() => ligas = await Svc.GetLigasAsync();
-
-    async Task CargarLiga()
+    protected override async Task OnInitializedAsync()
     {
-        mensaje = null;
-        equipoSel = 0;
-        if (ligaSel == 0)
-        {
-            equipos = new();
-            jugadores = new();
-            return;
-        }
-        equipos = await Svc.GetEquiposAsync(ligaSel);
-        jugadores = await Svc.GetJugadoresAsync(ligaSel);
+        ligaId = await Sesion.LigaIdAsync();
+        await Recargar();
+        cargado = true;
     }
 
-    void LimpiarMensaje() => mensaje = null;
+    async Task Recargar()
+    {
+        equipos = await Svc.GetEquiposAsync(ligaId);
+        jugadores = await Svc.GetJugadoresAsync(ligaId);
+        var lista = await Usr.GetAccesosJugadoresAsync(ligaId);
+        accesos = lista.Where(u => u.JugadorId is not null).ToDictionary(u => u.JugadorId!.Value);
+    }
 
-    async Task Agregar()
+    void CambioEquipo() => Cancelar();
+
+    void AbrirAlta(int jugadorId)
+    {
+        mensaje = null;
+        cambioId = null;
+        altaParaId = jugadorId;
+        accUsuario = accPassword = "";
+    }
+
+    void AbrirCambio(int usuarioId)
+    {
+        mensaje = null;
+        altaParaId = null;
+        cambioId = usuarioId;
+        accUsuario = accPassword = "";
+    }
+
+    void Cancelar()
+    {
+        mensaje = null;
+        altaParaId = null;
+        cambioId = null;
+        accUsuario = accPassword = "";
+    }
+
+    async Task Ejecutar(Func<Task> accion, string? ok = null)
     {
         mensaje = null;
         try
         {
-            await Svc.AddJugadorAsync(equipoSel, nuevoJugador, nuevoNumero);
-            nuevoJugador = "";
-            nuevoNumero = null;
-            jugadores = await Svc.GetJugadoresAsync(ligaSel);
-            mensaje = "Jugador agregado.";
+            await accion();
+            await Recargar();
+            mensaje = ok;
         }
         catch (InvalidOperationException ex)
         {
             mensaje = ex.Message;
         }
+        catch (DbUpdateException)
+        {
+            mensaje = "No se pudo guardar (¿ya existe ese usuario?).";
+        }
     }
 
-    async Task Borrar(int id)
+    Task Agregar() => Ejecutar(async () =>
     {
-        await Svc.DeleteJugadorAsync(id);
-        jugadores = await Svc.GetJugadoresAsync(ligaSel);
-    }
+        await Svc.AddJugadorAsync(ligaId, equipoSel, nuevoJugador, nuevoNumero);
+        nuevoJugador = "";
+        nuevoNumero = null;
+    }, "Jugador agregado.");
+
+    Task Borrar(int jugadorId) => Ejecutar(() => Svc.DeleteJugadorAsync(ligaId, jugadorId));
+
+    Task CrearAcceso() => Ejecutar(async () =>
+    {
+        await Usr.CrearAccesoJugadorAsync(ligaId, altaParaId ?? 0, accUsuario, accPassword);
+        altaParaId = null;
+        accUsuario = accPassword = "";
+    }, "Acceso creado. Entrega el usuario y la contraseña al jugador.");
+
+    Task CambiarPassword() => Ejecutar(async () =>
+    {
+        await Usr.CambiarPasswordJugadorAsync(ligaId, cambioId ?? 0, accPassword);
+        cambioId = null;
+        accPassword = "";
+    }, "Contraseña actualizada.");
+
+    Task QuitarAcceso(int usuarioId) => Ejecutar(() => Usr.EliminarAccesoJugadorAsync(ligaId, usuarioId));
 }

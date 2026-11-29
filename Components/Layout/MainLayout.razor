@@ -5,13 +5,19 @@
     <nav>
         <AuthorizeView>
             <Authorized>
-                <a href="admin">Administrar</a>
+                <AuthorizeView Roles="sistema,adminliga" Context="adm">
+                    <a href="admin">Administrar</a>
+                </AuthorizeView>
+                <AuthorizeView Roles="jugador" Context="jug">
+                    <a href="mi-equipo">Mi equipo</a>
+                </AuthorizeView>
+                <span class="quien">@context.User.Identity?.Name</span>
                 <form method="post" action="/auth/logout">
                     <button type="submit" class="link">Salir</button>
                 </form>
             </Authorized>
             <NotAuthorized>
-                <a href="login">Admin</a>
+                <a href="login">Iniciar sesión</a>
             </NotAuthorized>
         </AuthorizeView>
     </nav>

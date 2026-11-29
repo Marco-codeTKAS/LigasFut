@@ -150,3 +150,27 @@ ul.lista li:last-child { border-bottom: 0; }
   z-index: 1000;
 }
 #blazor-error-ui[hidden] { display: none; }
+
+/* ---------- Roles, sanciones y "Mi equipo" ---------- */
+header.top .quien { opacity: .85; font-size: .9rem; }
+
+.etq {
+  display: inline-block;
+  padding: .05rem .5rem;
+  border-radius: 999px;
+  font-size: .8rem;
+  font-weight: 600;
+  margin-right: .4rem;
+  border: 1px solid var(--borde);
+}
+.etq.amarilla { background: #fff4b8; border-color: #e0cc55; }
+.etq.roja { background: #fbd5d2; border-color: #e08b85; color: #7d1710; }
+.etq.suspension { background: #e6e0f5; border-color: #b4a8dc; color: #3b2a78; }
+
+tr.mio td { background: #e8f5ec; font-weight: 600; }
+.mio-txt { color: var(--verde-osc); text-decoration: underline; }
+
+.res { font-weight: 700; padding: 0 .35rem; border-radius: 4px; }
+.res.G { background: #d6efdc; color: #14592d; }
+.res.E { background: #eee; color: #444; }
+.res.P { background: #fbd5d2; color: #7d1710; }
