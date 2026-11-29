@@ -1,0 +1,143 @@
+@page "/admin/jugadores"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject LigaService Svc
+
+<PageTitle>Jugadores</PageTitle>
+
+<p><a href="admin">← Administración</a></p>
+<h1>Jugadores</h1>
+
+@if (!string.IsNullOrEmpty(mensaje))
+{
+    <p class="aviso">@mensaje</p>
+}
+
+@if (ligas is null)
+{
+    <p>Cargando…</p>
+}
+else if (ligas.Count == 0)
+{
+    <div class="card"><p>Primero da de alta una liga en <a href="admin/ligas">Ligas</a>.</p></div>
+}
+else
+{
+    <div class="card">
+        <h2>Liga y equipo</h2>
+        <div class="fila">
+            <select @bind="ligaSel" @bind:after="CargarLiga">
+                <option value="0">— Elige una liga —</option>
+                @foreach (var l in ligas)
+                {
+                    <option value="@l.Id">@l.Nombre @l.Temporada</option>
+                }
+            </select>
+
+            @if (ligaSel != 0)
+            {
+                <select @bind="equipoSel" @bind:after="LimpiarMensaje">
+                    <option value="0">— Elige un equipo —</option>
+                    @foreach (var e in equipos)
+                    {
+                        <option value="@e.Id">@e.Nombre</option>
+                    }
+                </select>
+            }
+        </div>
+        @if (ligaSel != 0 && equipos.Count == 0)
+        {
+            <p class="muted">Esta liga no tiene equipos. Agrégalos en <a href="admin/equipos">Equipos</a>.</p>
+        }
+    </div>
+
+    @if (equipoSel != 0)
+    {
+        <div class="card">
+            <h2>Dar de alta un jugador</h2>
+            <form @onsubmit="Agregar" class="fila">
+                <input @bind="nuevoJugador" @bind:event="oninput" placeholder="Nombre del jugador" required />
+                <input type="number" min="0" max="99" @bind="nuevoNumero" placeholder="N°" class="corto" />
+                <button type="submit">Agregar jugador</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <h2>Plantilla</h2>
+            @{
+                var plantilla = jugadores.Where(j => j.EquipoId == equipoSel)
+                                         .OrderBy(j => j.Numero ?? int.MaxValue)
+                                         .ThenBy(j => j.Nombre)
+                                         .ToList();
+            }
+            @if (plantilla.Count == 0)
+            {
+                <p class="muted">Este equipo aún no tiene jugadores.</p>
+            }
+            else
+            {
+                <ul class="lista">
+                    @foreach (var j in plantilla)
+                    {
+                        <li>
+                            <span>@(j.Numero is null ? "" : j.Numero + " · ")@j.Nombre</span>
+                            <button class="peligro" @onclick="() => Borrar(j.Id)">Borrar</button>
+                        </li>
+                    }
+                </ul>
+                <p class="muted">Borrar un jugador también borra sus goles registrados.</p>
+            }
+        </div>
+    }
+}
+
+@code {
+    List<Liga>? ligas;
+    List<Equipo> equipos = new();
+    List<Jugador> jugadores = new();
+    int ligaSel, equipoSel;
+    string nuevoJugador = "";
+    int? nuevoNumero;
+    string? mensaje;
+
+    protected override async Task OnInitializedAsync() => ligas = await Svc.GetLigasAsync();
+
+    async Task CargarLiga()
+    {
+        mensaje = null;
+        equipoSel = 0;
+        if (ligaSel == 0)
+        {
+            equipos = new();
+            jugadores = new();
+            return;
+        }
+        equipos = await Svc.GetEquiposAsync(ligaSel);
+        jugadores = await Svc.GetJugadoresAsync(ligaSel);
+    }
+
+    void LimpiarMensaje() => mensaje = null;
+
+    async Task Agregar()
+    {
+        mensaje = null;
+        try
+        {
+            await Svc.AddJugadorAsync(equipoSel, nuevoJugador, nuevoNumero);
+            nuevoJugador = "";
+            nuevoNumero = null;
+            jugadores = await Svc.GetJugadoresAsync(ligaSel);
+            mensaje = "Jugador agregado.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            mensaje = ex.Message;
+        }
+    }
+
+    async Task Borrar(int id)
+    {
+        await Svc.DeleteJugadorAsync(id);
+        jugadores = await Svc.GetJugadoresAsync(ligaSel);
+    }
+}

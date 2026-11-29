@@ -1,0 +1,139 @@
+@page "/liga/{Id:int}"
+@inject LigaService Svc
+
+@if (!cargado)
+{
+    <p>Cargando…</p>
+}
+else if (liga is null)
+{
+    <PageTitle>Liga no encontrada</PageTitle>
+    <h1>Liga no encontrada</h1>
+    <p><a href="">Volver al inicio</a></p>
+}
+else
+{
+    <PageTitle>@liga.Nombre</PageTitle>
+
+    <p><a href="">← Todas las ligas</a></p>
+    <h1>@liga.Nombre</h1>
+    <p class="muted">
+        @liga.Temporada
+        @if (!string.IsNullOrEmpty(liga.Categoria)) { <text> · @liga.Categoria</text> }
+    </p>
+
+    <h2>Posiciones</h2>
+    <div class="card scroll">
+        @if (tabla.Count == 0)
+        {
+            <p class="muted">Aún no hay equipos.</p>
+        }
+        else
+        {
+            <table>
+                <thead>
+                    <tr><th>#</th><th class="l">Equipo</th><th>PJ</th><th>G</th><th>E</th><th>P</th><th>GF</th><th>GC</th><th>Dif</th><th>Pts</th></tr>
+                </thead>
+                <tbody>
+                    @for (var i = 0; i < tabla.Count; i++)
+                    {
+                        var f = tabla[i];
+                        <tr>
+                            <td>@(i + 1)</td>
+                            <td class="l">@f.Equipo.Nombre</td>
+                            <td>@f.PJ</td><td>@f.G</td><td>@f.E</td><td>@f.P</td>
+                            <td>@f.GF</td><td>@f.GC</td><td>@f.Dif</td>
+                            <td><strong>@f.Pts</strong></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+
+    <h2>Calendario y resultados</h2>
+    @if (partidos.Count == 0)
+    {
+        <div class="card"><p class="muted">Aún no hay partidos programados.</p></div>
+    }
+    else
+    {
+        @foreach (var jornada in partidos.GroupBy(p => p.Jornada))
+        {
+            <div class="card">
+                <h3>Jornada @jornada.Key</h3>
+                @foreach (var p in jornada)
+                {
+                    <div class="partido">
+                        <span class="eq der">@p.Local.Nombre</span>
+                        <span class="marcador">
+                            @if (p.GolesLocal is not null && p.GolesVisitante is not null)
+                            {
+                                @($"{p.GolesLocal} - {p.GolesVisitante}")
+                            }
+                            else
+                            {
+                                <text>vs</text>
+                            }
+                        </span>
+                        <span class="eq">@p.Visitante.Nombre</span>
+                        <span class="muted info">
+                            @p.Fecha.ToString("ddd d MMM, HH:mm", es)
+                            @if (!string.IsNullOrEmpty(p.Lugar)) { <text> · @p.Lugar</text> }
+                        </span>
+                    </div>
+                }
+            </div>
+        }
+    }
+
+    <h2>Goleadores</h2>
+    <div class="card scroll">
+        @if (goleadores.Count == 0)
+        {
+            <p class="muted">Aún no hay goles registrados.</p>
+        }
+        else
+        {
+            <table>
+                <thead><tr><th>#</th><th class="l">Jugador</th><th class="l">Equipo</th><th>Goles</th></tr></thead>
+                <tbody>
+                    @for (var i = 0; i < goleadores.Count; i++)
+                    {
+                        var g = goleadores[i];
+                        <tr>
+                            <td>@(i + 1)</td>
+                            <td class="l">@g.Jugador</td>
+                            <td class="l">@g.Equipo</td>
+                            <td><strong>@g.Goles</strong></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    static readonly CultureInfo es = new("es-MX");
+
+    bool cargado;
+    Liga? liga;
+    List<FilaTabla> tabla = new();
+    List<Partido> partidos = new();
+    List<FilaGoleo> goleadores = new();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        liga = await Svc.GetLigaAsync(Id);
+        if (liga is not null)
+        {
+            tabla = await Svc.GetTablaAsync(Id);
+            partidos = await Svc.GetPartidosAsync(Id);
+            goleadores = await Svc.GetGoleadoresAsync(Id);
+        }
+        cargado = true;
+    }
+}

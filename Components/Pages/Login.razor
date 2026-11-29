@@ -1,0 +1,26 @@
+@page "/login"
+@inject NavigationManager Nav
+
+<PageTitle>Acceso administrador</PageTitle>
+
+<h1>Acceso administrador</h1>
+
+<div class="card narrow">
+    @if (Error is not null)
+    {
+        <p class="aviso">Usuario o contraseña incorrectos.</p>
+    }
+    <form method="post" action="/auth/login">
+        <label>Usuario
+            <input name="usuario" autocomplete="username" required />
+        </label>
+        <label>Contraseña
+            <input name="password" type="password" autocomplete="current-password" required />
+        </label>
+        <button type="submit">Entrar</button>
+    </form>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+}

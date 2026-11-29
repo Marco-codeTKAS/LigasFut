@@ -1,0 +1,18 @@
+<Router AppAssembly="typeof(Program).Assembly">
+    <Found Context="routeData">
+        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
+            <NotAuthorized>
+                <div class="card">
+                    <p>Necesitas <a href="login">iniciar sesión</a> como administrador para ver esta página.</p>
+                </div>
+            </NotAuthorized>
+        </AuthorizeRouteView>
+        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+    </Found>
+    <NotFound>
+        <LayoutView Layout="typeof(Layout.MainLayout)">
+            <h1>Página no encontrada</h1>
+            <p>Lo que buscas no existe. <a href="">Volver al inicio</a></p>
+        </LayoutView>
+    </NotFound>
+</Router>

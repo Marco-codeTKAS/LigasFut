@@ -1,0 +1,24 @@
+@page "/admin"
+@rendermode InteractiveServer
+@attribute [Authorize]
+
+<PageTitle>Administración</PageTitle>
+
+<h1>Administración</h1>
+
+<div class="grid">
+    <a class="card liga" href="admin/ligas">
+        <h2>Ligas</h2>
+        <p class="muted">Dar de alta y borrar ligas.</p>
+    </a>
+    <a class="card liga" href="admin/equipos">
+        <h2>Equipos</h2>
+        <p class="muted">Registrar los equipos de cada liga.</p>
+    </a>
+    <a class="card liga" href="admin/jugadores">
+        <h2>Jugadores</h2>
+        <p class="muted">Registrar los jugadores de cada equipo.</p>
+    </a>
+</div>
+
+<p class="muted">Los partidos, resultados y goleadores se capturan desde <a href="admin/ligas">Ligas</a> con el botón «Partidos y resultados».</p>

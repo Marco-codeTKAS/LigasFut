@@ -1,0 +1,37 @@
+@page "/"
+@inject LigaService Svc
+
+<PageTitle>Ligas de fútbol</PageTitle>
+
+<h1>Ligas</h1>
+
+@if (ligas is null)
+{
+    <p>Cargando…</p>
+}
+else if (ligas.Count == 0)
+{
+    <div class="card"><p>Todavía no hay ligas registradas.</p></div>
+}
+else
+{
+    <div class="grid">
+        @foreach (var l in ligas)
+        {
+            <a class="card liga" href="liga/@l.Id">
+                <h2>@l.Nombre</h2>
+                <p>
+                    @l.Temporada
+                    @if (!string.IsNullOrEmpty(l.Categoria)) { <text> · @l.Categoria</text> }
+                </p>
+                <p class="muted">@l.Equipos.Count equipos</p>
+            </a>
+        }
+    </div>
+}
+
+@code {
+    List<Liga>? ligas;
+
+    protected override async Task OnInitializedAsync() => ligas = await Svc.GetLigasAsync();
+}

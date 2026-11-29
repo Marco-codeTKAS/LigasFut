@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "LigasFutbol": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:54577;http://localhost:54578"
+    }
+  }
+}

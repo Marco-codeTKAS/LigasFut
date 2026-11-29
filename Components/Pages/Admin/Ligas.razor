@@ -1,0 +1,95 @@
+@page "/admin/ligas"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject LigaService Svc
+
+<PageTitle>Ligas</PageTitle>
+
+<p><a href="admin">← Administración</a></p>
+<h1>Ligas</h1>
+
+@if (!string.IsNullOrEmpty(mensaje))
+{
+    <p class="aviso">@mensaje</p>
+}
+
+<div class="card">
+    <h2>Dar de alta una liga</h2>
+    <form @onsubmit="Agregar" class="fila">
+        <input @bind="nombre" @bind:event="oninput" placeholder="Nombre (ej. Liga Municipal)" required />
+        <input @bind="temporada" @bind:event="oninput" placeholder="Temporada (ej. 2026-27)" />
+        <input @bind="categoria" @bind:event="oninput" placeholder="Categoría (opcional)" />
+        <button type="submit">Crear liga</button>
+    </form>
+</div>
+
+<div class="card">
+    <h2>Ligas registradas</h2>
+    @if (ligas is null)
+    {
+        <p>Cargando…</p>
+    }
+    else if (ligas.Count == 0)
+    {
+        <p class="muted">Aún no hay ligas.</p>
+    }
+    else
+    {
+        <ul class="lista">
+            @foreach (var l in ligas)
+            {
+                <li>
+                    <span>
+                        <strong>@l.Nombre</strong>
+                        <span class="muted"> · @l.Temporada @(string.IsNullOrEmpty(l.Categoria) ? "" : "· " + l.Categoria) · @l.Equipos.Count equipos</span>
+                    </span>
+                    <span class="acciones">
+                        <a class="btn" href="admin/liga/@l.Id">Partidos y resultados</a>
+                        @if (confirmarId == l.Id)
+                        {
+                            <span>¿Borrar con todos sus datos?</span>
+                            <button class="peligro" @onclick="() => Borrar(l.Id)">Sí, borrar</button>
+                            <button @onclick="() => confirmarId = null">No</button>
+                        }
+                        else
+                        {
+                            <button class="peligro" @onclick="() => confirmarId = l.Id">Borrar</button>
+                        }
+                    </span>
+                </li>
+            }
+        </ul>
+    }
+</div>
+
+@code {
+    List<Liga>? ligas;
+    string nombre = "", temporada = "", categoria = "";
+    string? mensaje;
+    int? confirmarId;
+
+    protected override async Task OnInitializedAsync() => ligas = await Svc.GetLigasAsync();
+
+    async Task Agregar()
+    {
+        mensaje = null;
+        try
+        {
+            await Svc.AddLigaAsync(nombre, temporada, categoria);
+            nombre = temporada = categoria = "";
+            ligas = await Svc.GetLigasAsync();
+            mensaje = "Liga creada.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            mensaje = ex.Message;
+        }
+    }
+
+    async Task Borrar(int id)
+    {
+        await Svc.DeleteLigaAsync(id);
+        confirmarId = null;
+        ligas = await Svc.GetLigasAsync();
+    }
+}

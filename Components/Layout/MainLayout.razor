@@ -1,0 +1,27 @@
+@inherits LayoutComponentBase
+
+<header class="top">
+    <a class="brand" href="">⚽ Ligas de fútbol</a>
+    <nav>
+        <AuthorizeView>
+            <Authorized>
+                <a href="admin">Administrar</a>
+                <form method="post" action="/auth/logout">
+                    <button type="submit" class="link">Salir</button>
+                </form>
+            </Authorized>
+            <NotAuthorized>
+                <a href="login">Admin</a>
+            </NotAuthorized>
+        </AuthorizeView>
+    </nav>
+</header>
+
+<main>
+    @Body
+</main>
+
+<div id="blazor-error-ui" hidden>
+    Ocurrió un error inesperado.
+    <a href="" class="reload">Recargar</a>
+</div>

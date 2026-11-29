@@ -1,0 +1,215 @@
+@page "/admin/liga/{Id:int}"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject LigaService Svc
+
+@if (cargado && liga is null)
+{
+    <PageTitle>Liga no encontrada</PageTitle>
+    <h1>Liga no encontrada</h1>
+    <p><a href="admin">← Volver</a></p>
+}
+else if (liga is null)
+{
+    <p>Cargando…</p>
+}
+else
+{
+    <PageTitle>Admin · @liga.Nombre</PageTitle>
+
+    <p>
+        <a href="admin">← Ligas</a> ·
+        <a href="liga/@liga.Id">Ver página pública</a> ·
+        <a href="admin/equipos">Equipos</a> ·
+        <a href="admin/jugadores">Jugadores</a>
+    </p>
+    <h1>@liga.Nombre <small class="muted">@liga.Temporada</small></h1>
+
+    @if (!string.IsNullOrEmpty(mensaje))
+    {
+        <p class="aviso">@mensaje</p>
+    }
+
+    @* ---------------- Partidos ---------------- *@
+    <div class="card">
+        <h2>Partidos</h2>
+        <form @onsubmit="AgregarPartido" class="fila">
+            <input type="number" min="1" @bind="nuevaJornada" class="corto" title="Jornada" />
+            <input type="datetime-local" @bind="nuevaFecha" />
+            <select @bind="localSel">
+                <option value="0">— Local —</option>
+                @foreach (var e in equipos) { <option value="@e.Id">@e.Nombre</option> }
+            </select>
+            <select @bind="visitSel">
+                <option value="0">— Visitante —</option>
+                @foreach (var e in equipos) { <option value="@e.Id">@e.Nombre</option> }
+            </select>
+            <input @bind="nuevoLugar" @bind:event="oninput" placeholder="Cancha (opcional)" />
+            <button type="submit">Programar</button>
+        </form>
+
+        @if (partidos.Count == 0)
+        {
+            <p class="muted">Aún no hay partidos.</p>
+        }
+        else
+        {
+            @foreach (var p in partidos)
+            {
+                <div class="partido edit">
+                    <span class="muted">J@(p.Jornada)</span>
+                    <span class="eq der">@p.Local.Nombre</span>
+                    <input type="number" min="0" class="corto" @bind="res[p.Id].L" />
+                    <span>-</span>
+                    <input type="number" min="0" class="corto" @bind="res[p.Id].V" />
+                    <span class="eq">@p.Visitante.Nombre</span>
+                    <button @onclick="() => GuardarResultado(p.Id)">Guardar</button>
+                    <button class="peligro" @onclick="() => BorrarPartido(p.Id)">Borrar</button>
+                </div>
+            }
+            <p class="muted">Deja ambos marcadores vacíos si el partido aún no se juega.</p>
+        }
+    </div>
+
+    @* ---------------- Goles ---------------- *@
+    <div class="card">
+        <h2>Goleadores por partido</h2>
+        <select @bind="partidoGolSel" @bind:after="CargarGoles">
+            <option value="0">— Elige un partido —</option>
+            @foreach (var p in partidos)
+            {
+                <option value="@p.Id">J@(p.Jornada): @p.Local.Nombre vs @p.Visitante.Nombre</option>
+            }
+        </select>
+
+        @if (partidoGolSel != 0)
+        {
+            <form @onsubmit="AgregarGol" class="fila">
+                <select @bind="jugadorGolSel">
+                    <option value="0">— Jugador —</option>
+                    @foreach (var j in JugadoresDelPartido)
+                    {
+                        <option value="@j.Id">@j.Nombre (@j.Equipo.Nombre)</option>
+                    }
+                </select>
+                <input type="number" min="1" @bind="cantidadGol" class="corto" title="Goles" />
+                <button type="submit">Agregar gol(es)</button>
+            </form>
+
+            @if (golesPartido.Count == 0)
+            {
+                <p class="muted">Sin goles registrados en este partido.</p>
+            }
+            else
+            {
+                <ul class="lista">
+                    @foreach (var g in golesPartido)
+                    {
+                        <li>
+                            <span>@g.Jugador.Nombre (@g.Jugador.Equipo.Nombre) · @g.Cantidad</span>
+                            <button class="peligro" @onclick="() => BorrarGol(g.Id)">Borrar</button>
+                        </li>
+                    }
+                </ul>
+            }
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    class ResultadoEdit
+    {
+        public int? L { get; set; }
+        public int? V { get; set; }
+    }
+
+    bool cargado;
+    Liga? liga;
+    List<Equipo> equipos = new();
+    List<Jugador> jugadores = new();
+    List<Partido> partidos = new();
+    List<Gol> golesPartido = new();
+    Dictionary<int, ResultadoEdit> res = new();
+    string? mensaje;
+
+    // formularios
+    int nuevaJornada = 1;
+    DateTime nuevaFecha = DateTime.Today.AddHours(16);
+    int localSel, visitSel;
+    string? nuevoLugar;
+    int partidoGolSel, jugadorGolSel;
+    int cantidadGol = 1;
+
+    IEnumerable<Jugador> JugadoresDelPartido
+    {
+        get
+        {
+            var p = partidos.FirstOrDefault(x => x.Id == partidoGolSel);
+            return p is null
+                ? Enumerable.Empty<Jugador>()
+                : jugadores.Where(j => j.EquipoId == p.LocalId || j.EquipoId == p.VisitanteId);
+        }
+    }
+
+    protected override async Task OnParametersSetAsync() => await Cargar();
+
+    async Task Cargar()
+    {
+        liga = await Svc.GetLigaAsync(Id);
+        cargado = true;
+        if (liga is null) return;
+
+        equipos = await Svc.GetEquiposAsync(Id);
+        jugadores = await Svc.GetJugadoresAsync(Id);
+        partidos = await Svc.GetPartidosAsync(Id);
+        res = partidos.ToDictionary(p => p.Id, p => new ResultadoEdit { L = p.GolesLocal, V = p.GolesVisitante });
+
+        if (partidoGolSel != 0 && partidos.All(p => p.Id != partidoGolSel)) partidoGolSel = 0;
+        golesPartido = partidoGolSel == 0 ? new() : await Svc.GetGolesAsync(partidoGolSel);
+    }
+
+    async Task CargarGoles()
+    {
+        jugadorGolSel = 0;
+        golesPartido = partidoGolSel == 0 ? new() : await Svc.GetGolesAsync(partidoGolSel);
+    }
+
+    async Task Ejecutar(Func<Task> accion, string? ok = null)
+    {
+        mensaje = null;
+        try
+        {
+            await accion();
+            await Cargar();
+            mensaje = ok;
+        }
+        catch (InvalidOperationException ex)
+        {
+            mensaje = ex.Message;
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateException)
+        {
+            mensaje = "No se pudo guardar (¿ya existe un equipo con ese nombre?).";
+        }
+    }
+
+    Task AgregarPartido() => Ejecutar(
+        () => Svc.AddPartidoAsync(Id, nuevaJornada, nuevaFecha, localSel, visitSel, nuevoLugar),
+        "Partido programado.");
+
+    Task GuardarResultado(int partidoId) => Ejecutar(
+        () => Svc.SetResultadoAsync(partidoId, res[partidoId].L, res[partidoId].V),
+        "Resultado guardado.");
+
+    Task BorrarPartido(int partidoId) => Ejecutar(() => Svc.DeletePartidoAsync(partidoId));
+
+    Task AgregarGol() => Ejecutar(async () =>
+    {
+        await Svc.AddGolAsync(partidoGolSel, jugadorGolSel, cantidadGol);
+        cantidadGol = 1;
+    });
+
+    Task BorrarGol(int golId) => Ejecutar(() => Svc.DeleteGolAsync(golId));
+}
